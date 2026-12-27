@@ -373,9 +373,9 @@ export default function App() {
 
           <div
             className={`lobby-panel ${mobileTab !== 'join' ? 'hide-on-mobile' : ''}`}
-            style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
           >
-            <div>
+            <div>s
               <h2 style={{ marginBottom: '12px', fontSize: '1.3rem' }}>🔑 Έχεις Κωδικό;</h2>
               <p style={{ color: '#94a3b8', marginBottom: '20px', lineHeight: '1.5', fontSize: '0.95rem' }}>
                 Ζήτα τον 4-ψήφιο κωδικό από τον φίλο σου που έφτιαξε το δωμάτιο και μπες κατευθείαν!
