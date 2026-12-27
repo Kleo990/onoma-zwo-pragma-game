@@ -329,7 +329,7 @@ export default function App() {
             >
               <QRCodeSVG
                 value={`${window.location.origin}/?room=${room.code}`}
-                size={96}
+                size={165}
                 level="M"
               />
             </div>

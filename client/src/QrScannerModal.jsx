@@ -1,36 +1,51 @@
-import { useEffect } from 'react';
-import { Html5QrcodeScanner } from 'html5-qrcode';
+import { useEffect, useState } from 'react';
+import { Html5Qrcode } from 'html5-qrcode';
 import { X } from 'lucide-react';
 
 export default function QrScannerModal({ onScanSuccess, onClose }) {
-  useEffect(() => {
-    const scanner = new Html5QrcodeScanner(
-      'qr-reader-box',
-      { fps: 10, qrbox: { width: 230, height: 230 } },
-      false
-    );
+  const [camError, setCamError] = useState('');
 
-    scanner.render(
-      (decodedText) => {
-        scanner.clear().catch(() => {});
-        // Βρίσκει τον 4-ψήφιο κωδικό είτε σκάναρε ολόκληρο URL (?room=ABCD) είτε σκέτο κωδικό (ABCD)
-        let extractedCode = decodedText.trim();
-        try {
-          const url = new URL(decodedText);
-          const roomParam = url.searchParams.get('room');
-          if (roomParam) extractedCode = roomParam;
-        } catch (e) {
-          // Δεν ήταν URL, κρατάμε το κείμενο ως έχει
-        }
-        onScanSuccess(extractedCode.toUpperCase());
-      },
-      () => {
-        // Αγνοούμε τα ενδιάμεσα frames που δεν έχουν QR
+  useEffect(() => {
+    const html5QrCode = new Html5Qrcode('qr-reader-direct');
+    let isScanning = false;
+
+    const startCamera = async () => {
+      try {
+        await html5QrCode.start(
+          { facingMode: 'environment' }, // Ανοίγει κατευθείαν την πίσω κάμερα!
+          {
+            fps: 20, // Διπλάσια ταχύτητα ανάγνωσης
+            qrbox: { width: 250, height: 250 },
+            aspectRatio: 1.0,
+          },
+          (decodedText) => {
+            if (!isScanning) return;
+            isScanning = false;
+            html5QrCode.stop().catch(() => {});
+
+            let extractedCode = decodedText.trim();
+            try {
+              const url = new URL(decodedText);
+              const roomParam = url.searchParams.get('room');
+              if (roomParam) extractedCode = roomParam;
+            } catch (e) {}
+
+            onScanSuccess(extractedCode.toUpperCase());
+          },
+          () => {}
+        );
+        isScanning = true;
+      } catch (err) {
+        setCamError('Δεν δόθηκε άδεια στην κάμερα ή δεν βρέθηκε κάμερα στη συσκευή.');
       }
-    );
+    };
+
+    startCamera();
 
     return () => {
-      scanner.clear().catch(() => {});
+      if (isScanning) {
+        html5QrCode.stop().catch(() => {});
+      }
     };
   }, [onScanSuccess]);
 
@@ -39,7 +54,7 @@ export default function QrScannerModal({ onScanSuccess, onClose }) {
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(15, 23, 42, 0.92)',
+        background: 'rgba(15, 23, 42, 0.95)',
         zIndex: 9999,
         display: 'flex',
         flexDirection: 'column',
@@ -52,7 +67,7 @@ export default function QrScannerModal({ onScanSuccess, onClose }) {
         style={{
           background: '#1e293b',
           padding: '24px',
-          borderRadius: '20px',
+          borderRadius: '24px',
           width: '100%',
           maxWidth: '400px',
           border: '1px solid #334155',
@@ -70,30 +85,39 @@ export default function QrScannerModal({ onScanSuccess, onClose }) {
             border: 'none',
             color: 'white',
             borderRadius: '50%',
-            width: '36px',
-            height: '36px',
+            width: '38px',
+            height: '38px',
             display: 'flex',
             justifyContent: 'center',
             alignItems: 'center',
             cursor: 'pointer',
+            zIndex: 10,
           }}
         >
           <X size={20} />
         </button>
 
-        <h3 style={{ marginBottom: '8px', fontSize: '1.3rem' }}>📷 Σάρωση QR Δωματίου</h3>
+        <h3 style={{ marginBottom: '6px', fontSize: '1.35rem' }}>📷 Σάρωση QR</h3>
         <p style={{ color: '#94a3b8', fontSize: '0.9rem', marginBottom: '16px' }}>
-          Σημάδεψε το QR Code στην οθόνη του αρχηγού
+          Σημάδεψε το τετράγωνο στην οθόνη του αρχηγού
         </p>
 
-        <div
-          id="qr-reader-box"
-          style={{
-            borderRadius: '14px',
-            overflow: 'hidden',
-            background: '#0f172a',
-          }}
-        />
+        {camError ? (
+          <div style={{ padding: '20px', color: '#f87171', background: '#0f172a', borderRadius: '14px' }}>
+            {camError}
+          </div>
+        ) : (
+          <div
+            id="qr-reader-direct"
+            style={{
+              width: '100%',
+              borderRadius: '16px',
+              overflow: 'hidden',
+              background: '#000',
+              border: '2px solid #6366f1',
+            }}
+          />
+        )}
       </div>
     </div>
   );
