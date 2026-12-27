@@ -260,8 +260,18 @@ export default function App() {
             </div>
 
             {selectedDeck === 'custom' && (
-              <div style={{ background: '#1e293b', padding: '16px', borderRadius: '14px', marginBottom: '20px', border: '1px solid #334155' }}>
-                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>Πάτα για επιλογή/αφαίρεση βασικών:</label>
+              <div
+                style={{
+                  background: '#1e293b',
+                  padding: '16px',
+                  borderRadius: '14px',
+                  marginBottom: '20px',
+                  border: '1px solid #334155',
+                }}
+              >
+                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>
+                  Πάτα για επιλογή/αφαίρεση βασικών:
+                </label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
                   {BASIC_CATEGORIES.map((cat) => {
                     const active = customCategories.includes(cat);
@@ -281,23 +291,33 @@ export default function App() {
                           cursor: 'pointer',
                         }}
                       >
-                        {active ? '✓ ' : '+ '}{cat}
+                        {active ? '✓ ' : '+ '}
+                        {cat}
                       </button>
                     );
                   })}
                 </div>
 
-                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>Πρόσθεσε δική σου κατηγορία:</label>
-                <form onSubmit={handleAddCustomCat} style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>
+                  Πρόσθεσε δική σου κατηγορία:
+                </label>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                   <input
                     type="text"
                     placeholder="π.χ. Καθηγητής στο σχολείο..."
                     style={{ padding: '10px 14px', fontSize: '0.95rem' }}
                     value={newCatInput}
                     onChange={(e) => setNewCatInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomCat(e);
+                      }
+                    }}
                   />
                   <button
-                    type="submit"
+                    type="button"
+                    onClick={handleAddCustomCat}
                     style={{
                       background: '#6366f1',
                       color: 'white',
@@ -310,59 +330,43 @@ export default function App() {
                   >
                     <Plus size={20} />
                   </button>
-                </form>
+                </div>
 
                 {customCategories.length > 0 && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-            {/* QR Code για σκανάρισμα από κινητό */}
-            <div
-              style={{
-                background: 'white',
-                padding: '10px',
-                borderRadius: '14px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                boxShadow: '0 8px 20px rgba(0,0,0,0.3)',
-              }}
-              title="Σκάναρε με την κάμερα του κινητού!"
-            >
-              <QRCodeSVG
-                value={`${window.location.origin}/?room=${room.code}`}
-                size={165}
-                level="M"
-              />
-            </div>
-
-            {/* Κουτί Κωδικού & Αντιγραφής Link */}
-            <div
-              onClick={() => {
-                navigator.clipboard.writeText(`${window.location.origin}/?room=${room.code}`);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-              }}
-              style={{
-                background: '#0f172a',
-                border: '2px dashed #6366f1',
-                padding: '16px 24px',
-                borderRadius: '16px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '16px',
-              }}
-              title="Πάτα για αντιγραφή έτοιμου link πρόσκλησης!"
-            >
-              <div>
-                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>ΚΩΔΙΚΟΣ (ΠΑΤΑ ΓΙΑ LINK)</div>
-                <div style={{ fontSize: '2.2rem', fontWeight: '900', letterSpacing: '4px', color: '#818cf8' }}>
-                  {room.code}
-                </div>
-              </div>
-              {copied ? <Check size={28} color="#10b981" /> : <Copy size={28} color="#94a3b8" />}
-            </div>
-          </div>
-        )}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '6px',
+                      marginTop: '10px',
+                      paddingTop: '10px',
+                      borderTop: '1px solid #334155',
+                    }}
+                  >
+                    {customCategories.map((cat) => (
+                      <span
+                        key={cat}
+                        style={{
+                          background: '#0f172a',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          fontSize: '0.8rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          color: '#e2e8f0',
+                        }}
+                      >
+                        {cat}
+                        <X
+                          size={14}
+                          style={{ cursor: 'pointer', color: '#ef4444' }}
+                          onClick={() => toggleCategory(cat)}
+                        />
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             <button className="btn btn-primary" onClick={handleCreateRoom}>
