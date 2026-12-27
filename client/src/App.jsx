@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
-import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import './App.css';
 import { QRCodeSVG } from 'qrcode.react';
