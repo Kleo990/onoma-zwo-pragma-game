@@ -4,6 +4,8 @@ import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, P
 import confetti from 'canvas-confetti';
 import './App.css';
 import { QRCodeSVG } from 'qrcode.react';
+import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera } from 'lucide-react';
+import QrScannerModal from './QrScannerModal';
 
 const socket = io(window.location.hostname === 'localhost' ? 'http://localhost:3001' : window.location.origin);
 
@@ -62,6 +64,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return (params.get('room') || '').toUpperCase();
   });
+  const [showScanner, setShowScanner] = useState(false);
   const [selectedDeck, setSelectedDeck] = useState('classic');
   const [roundDuration, setRoundDuration] = useState(60);
   const [customCategories, setCustomCategories] = useState(['Όνομα', 'Ζώο', 'Πράγμα']);
@@ -399,6 +402,33 @@ export default function App() {
             <button className="btn btn-primary" style={{ background: '#10b981' }} onClick={handleJoinRoom}>
               <Users size={22} /> Είσοδος στο Δωμάτιο
             </button>
+            <button
+              type="button"
+              className="btn"
+              style={{
+                background: '#334155',
+                color: 'white',
+                marginTop: '12px',
+                border: '1px solid #475569',
+              }}
+              onClick={() => {
+                if (!nickname.trim()) return alert('Γράψε πρώτα ένα ψευδώνυμο πάνω-πάνω!');
+                setShowScanner(true);
+              }}
+            >
+              <Camera size={22} /> Σάρωση QR Code
+            </button>
+
+            {showScanner && (
+              <QrScannerModal
+                onClose={() => setShowScanner(false)}
+                onScanSuccess={(scannedCode) => {
+                  setShowScanner(false);
+                  setJoinCode(scannedCode);
+                  socket.emit('join_room', { roomCode: scannedCode, nickname });
+                }}
+              />
+            )}
           </div>
         </div>
       </div>
