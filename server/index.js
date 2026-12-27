@@ -4,7 +4,6 @@ const { Server } = require('socket.io');
 const cors = require('cors');
 const path = require('path');
 
-
 const app = express();
 app.use(cors());
 
@@ -45,10 +44,9 @@ function normalizeFirstLetter(word) {
 }
 
 function calculateScores(room) {
-  const categories = DECKS[room.deck].categories;
+  const categories = room.categories;
   const players = Object.values(room.players);
 
-  // Αρχικοποίηση πόντων γύρου
   players.forEach((p) => {
     p.roundPoints = {};
     categories.forEach((cat) => (p.roundPoints[cat] = 0));
@@ -71,12 +69,10 @@ function calculateScores(room) {
     });
 
     if (validEntries.length === 1) {
-      // Μοναδική κατηγορία (20 πόντοι!)
       room.players[validEntries[0].playerId].roundPoints[cat] = 20;
     } else if (validEntries.length > 1) {
       validEntries.forEach((entry) => {
         const duplicates = validEntries.filter((e) => e.normalizedWord === entry.normalizedWord).length;
-        // 5 πόντοι αν το έγραψε κι άλλος, 10 πόντοι αν είναι μοναδική λέξη
         room.players[entry.playerId].roundPoints[cat] = duplicates > 1 ? 5 : 10;
       });
     }
@@ -84,14 +80,20 @@ function calculateScores(room) {
 }
 
 io.on('connection', (socket) => {
-  // Δημιουργία Δωματίου
-  socket.on('create_room', ({ nickname, deck }) => {
+  socket.on('create_room', ({ nickname, deck, roundDuration, customCategories }) => {
     const roomCode = generateRoomCode();
+    const isCustom = deck === 'custom' && Array.isArray(customCategories) && customCategories.length > 0;
+    const finalCategories = isCustom ? customCategories : DECKS[deck]?.categories || DECKS.classic.categories;
+    const deckName = isCustom ? '✨ Custom Δωμάτιο' : DECKS[deck]?.name || '🏛️ Κλασικό';
+
     rooms[roomCode] = {
       code: roomCode,
       hostId: socket.id,
       deck: deck || 'classic',
-      state: 'waiting', // waiting | spinning | playing | voting
+      deckName,
+      categories: finalCategories,
+      roundDuration: Number(roundDuration) || 60,
+      state: 'waiting',
       currentLetter: 'Α',
       usedLetters: [],
       vetoes: {},
@@ -110,7 +112,6 @@ io.on('connection', (socket) => {
     socket.emit('room_joined', rooms[roomCode]);
   });
 
-  // Είσοδος σε Δωμάτιο
   socket.on('join_room', ({ roomCode, nickname }) => {
     const code = roomCode.toUpperCase().trim();
     const room = rooms[code];
@@ -121,6 +122,10 @@ io.on('connection', (socket) => {
     }
     if (room.state !== 'waiting') {
       socket.emit('error_msg', 'Το παιχνίδι έχει ήδη ξεκινήσει!');
+      return;
+    }
+    if (Object.keys(room.players).length >= 12) {
+      socket.emit('error_msg', 'Το δωμάτιο γέμισε (μέγιστο 12 παίκτες)!');
       return;
     }
 
@@ -137,7 +142,6 @@ io.on('connection', (socket) => {
     socket.emit('room_joined', room);
   });
 
-  // Έναρξη Γύρου (Ρουλέτα)
   socket.on('start_round', ({ roomCode }) => {
     const room = rooms[roomCode];
     if (!room || room.hostId !== socket.id) return;
@@ -166,7 +170,6 @@ io.on('connection', (socket) => {
     }, 2200);
   });
 
-  // Συγχρονισμός απαντήσεων καθώς γράφει ο παίκτης
   socket.on('update_answers', ({ roomCode, answers }) => {
     const room = rooms[roomCode];
     if (room && room.players[socket.id]) {
@@ -174,7 +177,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Πάτημα ΣΤΟΠ!
   socket.on('press_stop', ({ roomCode, answers }) => {
     const room = rooms[roomCode];
     if (!room || room.state !== 'playing') return;
@@ -191,7 +193,6 @@ io.on('connection', (socket) => {
     });
   });
 
-  // Ψηφοφορία «Άκυρο» (Veto)
   socket.on('toggle_veto', ({ roomCode, targetPlayerId, category }) => {
     const room = rooms[roomCode];
     if (!room || room.state !== 'voting') return;
@@ -210,7 +211,6 @@ io.on('connection', (socket) => {
     io.to(roomCode).emit('room_updated', room);
   });
 
-  // Οριστικοποίηση Βαθμών & Επιστροφή στο Lobby
   socket.on('finish_voting', ({ roomCode }) => {
     const room = rooms[roomCode];
     if (!room || room.hostId !== socket.id) return;
@@ -224,7 +224,6 @@ io.on('connection', (socket) => {
     io.to(roomCode).emit('room_updated', room);
   });
 
-  // Αποσύνδεση παίκτη
   socket.on('disconnect', () => {
     for (const code in rooms) {
       const room = rooms[code];
@@ -244,9 +243,8 @@ io.on('connection', (socket) => {
   });
 });
 
-// Σερβίρει το χτισμένο frontend (client/dist)
 app.use(express.static(path.join(__dirname, '../client/dist')));
-app.get('*', (req, res) => {
+app.get('/{*splat}', (req, res) => {
   res.sendFile(path.join(__dirname, '../client/dist/index.html'));
 });
 

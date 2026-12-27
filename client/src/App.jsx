@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
-import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight } from 'lucide-react';
+import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import './App.css';
 
@@ -8,21 +8,33 @@ const socket = io(window.location.hostname === 'localhost' ? 'http://localhost:3
 
 const GREEK_LETTERS = ['Α', 'Β', 'Γ', 'Δ', 'Ε', 'Ζ', 'Η', 'Θ', 'Ι', 'Κ', 'Λ', 'Μ', 'Ν', 'Ξ', 'Ο', 'Π', 'Ρ', 'Σ', 'Τ', 'Υ', 'Φ', 'Χ', 'Ψ', 'Ω'];
 
+const BASIC_CATEGORIES = [
+  'Όνομα',
+  'Ζώο',
+  'Φυτό',
+  'Πράγμα',
+  'Επάγγελμα',
+  'Χώρα / Πόλη',
+  'Φαγητό / Γλυκό',
+  'Τραγουδιστής',
+  'Ταινία / Σειρά',
+  'Ομάδα',
+];
+
+const TIME_OPTIONS = [30, 45, 60, 90, 120];
+
 const DECKS = {
   classic: {
     name: '🏛️ Κλασικό',
     desc: 'Όνομα, Ζώο, Φυτό, Πράγμα, Επάγγελμα, Χώρα/Πόλη',
-    categories: ['Όνομα', 'Ζώο', 'Φυτό', 'Πράγμα', 'Επάγγελμα', 'Χώρα / Πόλη'],
   },
   greekPop: {
     name: '🇬🇷 Ελληνική Κουλτούρα',
     desc: 'Φαγητό, Τραγουδιστής, Ελληνική Σειρά, Νησί, Ατάκα',
-    categories: ['Φαγητό / Γλυκό', 'Τραγουδιστής / Συγκρότημα', 'Ελληνική Σειρά / Ταινία', 'Νησί ή Πόλη', 'Ατάκα / Έκφραση', 'Ομάδα'],
   },
   party: {
     name: '🔥 Καφρίλα & Party',
     desc: 'Δικαιολογία αργοπορίας, Αιτία χωρισμού, Κάτι στο ψυγείο...',
-    categories: ['Δικαιολογία για αργοπορία', 'Αιτία χωρισμού', 'Κάτι που βρίσκεις στο ψυγείο', 'Κακό δώρο', 'Υπερδύναμη', 'Ψέμα που λέμε όλοι'],
   },
 };
 
@@ -33,24 +45,11 @@ const playSound = (type) => {
     const gain = ctx.createGain();
     osc.connect(gain);
     gain.connect(ctx.destination);
-
-    if (type === 'tick') {
-      osc.frequency.value = 600;
-      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.05);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.05);
-    } else if (type === 'start') {
-      osc.frequency.value = 880;
-      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.3);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.3);
-    } else if (type === 'stop') {
-      osc.type = 'sawtooth';
-      osc.frequency.value = 220;
-      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.6);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.6);
-    }
+    osc.frequency.value = type === 'tick' ? 600 : type === 'start' ? 880 : 220;
+    if (type === 'stop') osc.type = 'sawtooth';
+    gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.3);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.3);
   } catch {
     // Audio is optional and may be unavailable in some browsers.
   }
@@ -60,6 +59,9 @@ export default function App() {
   const [nickname, setNickname] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [selectedDeck, setSelectedDeck] = useState('classic');
+  const [roundDuration, setRoundDuration] = useState(60);
+  const [customCategories, setCustomCategories] = useState(['Όνομα', 'Ζώο', 'Πράγμα']);
+  const [newCatInput, setNewCatInput] = useState('');
   const [room, setRoom] = useState(null);
   const [answers, setAnswers] = useState({});
   const [spinLetter, setSpinLetter] = useState('Α');
@@ -69,17 +71,9 @@ export default function App() {
   const [mobileTab, setMobileTab] = useState('join');
 
   useEffect(() => {
-    socket.on('room_joined', (roomData) => {
-      setRoom(roomData);
-    });
-
-    socket.on('room_updated', (roomData) => {
-      setRoom(roomData);
-    });
-
-    socket.on('error_msg', (msg) => {
-      alert(msg);
-    });
+    socket.on('room_joined', setRoom);
+    socket.on('room_updated', setRoom);
+    socket.on('error_msg', alert);
 
     socket.on('round_spinning', ({ letter, room: updatedRoom }) => {
       setRoom(updatedRoom);
@@ -99,7 +93,7 @@ export default function App() {
 
     socket.on('round_started', (updatedRoom) => {
       setRoom(updatedRoom);
-      setTimeLeft(60);
+      setTimeLeft(updatedRoom.roundDuration || 60);
       playSound('start');
     });
 
@@ -110,14 +104,7 @@ export default function App() {
       confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
     });
 
-    return () => {
-      socket.off('room_joined');
-      socket.off('room_updated');
-      socket.off('error_msg');
-      socket.off('round_spinning');
-      socket.off('round_started');
-      socket.off('round_stopped');
-    };
+    return () => socket.off();
   }, []);
 
   useEffect(() => {
@@ -135,9 +122,30 @@ export default function App() {
     return () => clearInterval(timer);
   }, [room, timeLeft, answers]);
 
+  const toggleCategory = (cat) => {
+    if (customCategories.includes(cat)) {
+      setCustomCategories(customCategories.filter((c) => c !== cat));
+    } else {
+      setCustomCategories([...customCategories, cat]);
+    }
+  };
+
+  const handleAddCustomCat = (e) => {
+    e.preventDefault();
+    const trimmed = newCatInput.trim();
+    if (!trimmed) return;
+    if (!customCategories.includes(trimmed)) {
+      setCustomCategories([...customCategories, trimmed]);
+    }
+    setNewCatInput('');
+  };
+
   const handleCreateRoom = () => {
     if (!nickname.trim()) return alert('Γράψε πρώτα ένα ψευδώνυμο!');
-    socket.emit('create_room', { nickname, deck: selectedDeck });
+    if (selectedDeck === 'custom' && customCategories.length === 0) {
+      return alert('Διάλεξε ή γράψε τουλάχιστον 1 κατηγορία για το Custom δωμάτιο!');
+    }
+    socket.emit('create_room', { nickname, deck: selectedDeck, roundDuration, customCategories });
   };
 
   const handleJoinRoom = () => {
@@ -158,17 +166,10 @@ export default function App() {
     socket.emit('update_answers', { roomCode: room.code, answers: updated });
   };
 
-  const handlePressStop = () => {
-    socket.emit('press_stop', { roomCode: room.code, answers });
-  };
-
   const checkStartsWithLetter = (word, letter) => {
     if (!word || !word.trim()) return null;
-    const cleanFirstChar = word.trim()[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return cleanFirstChar === letter;
+    return word.trim()[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === letter;
   };
-
-  // --- ΟΘΟΝΗ 1: ΑΡΧΙΚΗ / ΕΙΣΟΔΟΣ ---
   if (!room) {
     return (
       <div className="container">
@@ -185,7 +186,6 @@ export default function App() {
           />
         </div>
 
-        {/* Καρτέλες επιλογής μόνο για κινητό */}
         <div className="mobile-tabs">
           <button
             className={`mobile-tab-btn ${mobileTab === 'join' ? 'active' : ''}`}
@@ -202,11 +202,35 @@ export default function App() {
         </div>
 
         <div className="lobby-split-grid">
-          {/* Δημιουργία νέου δωματίου */}
           <div className={`lobby-panel ${mobileTab !== 'create' ? 'hide-on-mobile' : ''}`}>
             <h2 style={{ marginBottom: '16px', fontSize: '1.3rem' }}>🆕 Δημιουργία Δωματίου</h2>
-            <label>Διάλεξε πακέτο κατηγοριών</label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Clock size={16} /> Χρόνος ανά γύρο (δευτερόλεπτα)
+            </label>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
+              {TIME_OPTIONS.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setRoundDuration(sec)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '10px',
+                    border: roundDuration === sec ? '2px solid #6366f1' : '1px solid #334155',
+                    background: roundDuration === sec ? 'rgba(99, 102, 241, 0.2)' : '#1e293b',
+                    color: 'white',
+                    fontWeight: 'bold',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {sec}"
+                </button>
+              ))}
+            </div>
+
+            <label>Διάλεξε πακέτο ή φτιάξε δικό σου</label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
               {Object.entries(DECKS).map(([key, deck]) => (
                 <div
                   key={key}
@@ -218,13 +242,100 @@ export default function App() {
                   <p style={{ fontSize: '0.85rem' }}>{deck.desc}</p>
                 </div>
               ))}
+
+              <div
+                className={`deck-card ${selectedDeck === 'custom' ? 'active' : ''}`}
+                style={{ padding: '14px' }}
+                onClick={() => setSelectedDeck('custom')}
+              >
+                <h3 style={{ fontSize: '1.05rem' }}>✨ Custom Δωμάτιο</h3>
+                <p style={{ fontSize: '0.85rem' }}>Διάλεξε βασικές κατηγορίες & πρόσθεσε δικές σου</p>
+              </div>
             </div>
+
+            {selectedDeck === 'custom' && (
+              <div style={{ background: '#1e293b', padding: '16px', borderRadius: '14px', marginBottom: '20px', border: '1px solid #334155' }}>
+                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>Πάτα για επιλογή/αφαίρεση βασικών:</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
+                  {BASIC_CATEGORIES.map((cat) => {
+                    const active = customCategories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => toggleCategory(cat)}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '20px',
+                          border: active ? '1px solid #10b981' : '1px solid #475569',
+                          background: active ? 'rgba(16, 185, 129, 0.2)' : '#0f172a',
+                          color: active ? '#34d399' : '#94a3b8',
+                          fontSize: '0.85rem',
+                          fontWeight: '600',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {active ? '✓ ' : '+ '}{cat}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>Πρόσθεσε δική σου κατηγορία:</label>
+                <form onSubmit={handleAddCustomCat} style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                  <input
+                    type="text"
+                    placeholder="π.χ. Καθηγητής στο σχολείο..."
+                    style={{ padding: '10px 14px', fontSize: '0.95rem' }}
+                    value={newCatInput}
+                    onChange={(e) => setNewCatInput(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    style={{
+                      background: '#6366f1',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '12px',
+                      padding: '0 16px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                    }}
+                  >
+                    <Plus size={20} />
+                  </button>
+                </form>
+
+                {customCategories.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #334155' }}>
+                    {customCategories.map((cat) => (
+                      <span
+                        key={cat}
+                        style={{
+                          background: '#0f172a',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          fontSize: '0.8rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          color: '#e2e8f0',
+                        }}
+                      >
+                        {cat}
+                        <X size={14} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => toggleCategory(cat)} />
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <button className="btn btn-primary" onClick={handleCreateRoom}>
               <Play size={22} /> Φτιάξε Δωμάτιο
             </button>
           </div>
 
-          {/* Είσοδος σε υπάρχον δωμάτιο */}
           <div
             className={`lobby-panel ${mobileTab !== 'join' ? 'hide-on-mobile' : ''}`}
             style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
@@ -263,12 +374,10 @@ export default function App() {
 
   const isHost = room.hostId === socket.id;
   const playersList = Object.values(room.players).sort((a, b) => b.score - a.score);
-  const categories = DECKS[room.deck].categories;
+  const categories = room.categories;
 
-  // --- ΟΘΟΝΗ 2: LOBBY ΑΝΑΜΟΝΗΣ & ΒΑΘΜΟΛΟΓΙΑ ---
   if (room.state === 'waiting') {
     const hostPlayer = room.players[room.hostId];
-
     return (
       <div className="container">
         <div
@@ -293,24 +402,15 @@ export default function App() {
           </span>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '16px',
-            marginBottom: '32px',
-          }}
-        >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '24px' }}>
           <div>
             <h1 style={{ textAlign: 'left', fontSize: '2.4rem' }}>Δωμάτιο Αναμονής</h1>
             <p style={{ color: '#94a3b8' }}>
-              Πακέτο: <strong>{DECKS[room.deck].name}</strong>
+              Πακέτο: <strong>{room.deckName}</strong> • Χρόνος: <strong>{room.roundDuration}"</strong>
             </p>
           </div>
 
-          <div
+                    <div
             onClick={handleCopyCode}
             style={{
               background: '#0f172a',
@@ -337,6 +437,36 @@ export default function App() {
               </div>
             </div>
             {copied ? <Check size={28} color="#10b981" /> : <Copy size={28} color="#94a3b8" />}
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginBottom: '28px',
+            background: '#0f172a',
+            padding: '16px',
+            borderRadius: '14px',
+            border: '1px solid #334155',
+          }}
+        >
+          <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginBottom: '8px' }}>
+            ΚΑΤΗΓΟΡΙΕΣ ΑΥΤΟΥ ΤΟΥ ΔΩΜΑΤΙΟΥ ({room.categories.length}):
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {room.categories.map((cat) => (
+              <span
+                key={cat}
+                style={{
+                  background: '#1e293b',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  fontSize: '0.9rem',
+                  color: '#cbd5e1',
+                }}
+              >
+                {cat}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -416,7 +546,6 @@ export default function App() {
     );
   }
 
-  // --- ΟΘΟΝΗ 3: ΡΟΥΛΕΤΑ ---
   if (room.state === 'spinning') {
     return (
       <div className="container" style={{ textAlign: 'center', padding: '80px 20px' }}>
@@ -433,10 +562,8 @@ export default function App() {
     );
   }
 
-  // --- ΟΘΟΝΗ 4: ΠΑΙΧΝΙΔΙ ---
   if (room.state === 'playing') {
     const allFilled = categories.every((cat) => answers[cat] && answers[cat].trim().length > 1);
-
     return (
       <div className="container">
         <div className="game-header">
@@ -446,7 +573,7 @@ export default function App() {
               <div style={{ fontSize: '0.95rem', color: '#94a3b8' }}>
                 Δωμάτιο: {room.code} • Παίκτες: {playersList.length}
               </div>
-              <div style={{ fontWeight: 'bold', fontSize: '1.2rem' }}>{DECKS[room.deck].name}</div>
+              <div style={{ fontWeight: 'bold', fontSize: '1.2rem' }}>{room.deckName}</div>
             </div>
           </div>
 
@@ -477,7 +604,10 @@ export default function App() {
           })}
         </div>
 
-        <button className="btn btn-stop" onClick={handlePressStop}>
+        <button
+          className="btn btn-stop"
+          onClick={() => socket.emit('press_stop', { roomCode: room.code, answers })}
+        >
           <Hand size={28} />{' '}
           {allFilled ? 'ΣΤΟΠ! ΤΑ ΕΓΡΑΨΑ ΟΛΑ!' : 'ΣΤΟΠ! (Σταμάτα τον χρόνο για όλους)'}
         </button>
@@ -485,7 +615,6 @@ export default function App() {
     );
   }
 
-  // --- ΟΘΟΝΗ 5: ΤΟ ΔΙΚΑΣΤΗΡΙΟ (ΨΗΦΟΦΟΡΙΑ & ΑΠΟΤΕΛΕΣΜΑΤΑ ΓΥΡΟΥ) ---
   if (room.state === 'voting') {
     return (
       <div className="container">
@@ -505,8 +634,8 @@ export default function App() {
             Το Δικαστήριο • Γράμμα «{room.currentLetter}»
           </h1>
           <p style={{ color: '#94a3b8' }}>
-            20π. = Μοναδική κατηγορία • 10π. = Μοναδική λέξη • 5π. = Ίδια λέξη • Πάτα 👎 για να
-            ακυρώσεις άκυρες λέξεις!
+            20π. = Μοναδική κατηγορία • 10π. = Μοναδική λέξη • 5π. = Ίδια λέξη • Πάτα 👎 για
+            ακύρωση!
           </p>
         </div>
 
@@ -573,6 +702,8 @@ export default function App() {
                           {ans}{' '}
                           <span style={{ fontSize: '0.85rem', color: '#fbbf24' }}>({pts}π.)</span>
                         </div>
+                      </div>
+
                       {ans !== '—' && (
                         <button
                           onClick={() =>
@@ -599,7 +730,6 @@ export default function App() {
                           <ThumbsDown size={15} /> {vetoList.length > 0 && vetoList.length}
                         </button>
                       )}
-                    </div>
                     </div>
                   );
                 })}

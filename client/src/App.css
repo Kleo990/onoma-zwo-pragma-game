@@ -21,6 +21,7 @@ html, body, #root {
   min-height: 100vh;
   background-color: var(--bg-dark);
   color: var(--text-main);
+  padding-top: 52px;
 }
 
 #root {
