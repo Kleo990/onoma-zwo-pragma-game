@@ -443,77 +443,62 @@ export default function App() {
             </p>
           </div>
 
-                    <div
-            onClick={handleCopyCode}
-            style={{
-              background: '#0f172a',
-              border: '2px dashed #6366f1',
-              padding: '16px 28px',
-              borderRadius: '16px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '16px',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>ΚΩΔΙΚΟΣ ΔΩΜΑΤΙΟΥ</div>
-              <div
-                style={{
-                  fontSize: '2.2rem',
-                  fontWeight: '900',
-                  letterSpacing: '4px',
-                  color: '#818cf8',
-                }}
-              >
-                {room.code}
-              </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                background: 'white',
+                padding: '10px',
+                borderRadius: '14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              title="Σκάναρε με την κάμερα του κινητού!"
+            >
+              <QRCodeSVG value={`${window.location.origin}/?room=${room.code}`} size={92} level="M" />
             </div>
-            {copied ? <Check size={28} color="#10b981" /> : <Copy size={28} color="#94a3b8" />}
+
+            <div
+              onClick={() => {
+                navigator.clipboard.writeText(`${window.location.origin}/?room=${room.code}`);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              style={{
+                background: '#0f172a',
+                border: '2px dashed #6366f1',
+                padding: '16px 24px',
+                borderRadius: '16px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '16px',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>ΚΩΔΙΚΟΣ (ΠΑΤΑ ΓΙΑ LINK)</div>
+                <div style={{ fontSize: '2.2rem', fontWeight: '900', letterSpacing: '4px', color: '#818cf8' }}>{room.code}</div>
+              </div>
+              {copied ? <Check size={28} color="#10b981" /> : <Copy size={28} color="#94a3b8" />}
+            </div>
           </div>
         </div>
 
-        <div
-          style={{
-            marginBottom: '28px',
-            background: '#0f172a',
-            padding: '16px',
-            borderRadius: '14px',
-            border: '1px solid #334155',
-          }}
-        >
+        <div style={{ marginBottom: '28px', background: '#0f172a', padding: '16px', borderRadius: '14px', border: '1px solid #334155' }}>
           <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginBottom: '8px' }}>
             ΚΑΤΗΓΟΡΙΕΣ ΑΥΤΟΥ ΤΟΥ ΔΩΜΑΤΙΟΥ ({room.categories.length}):
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             {room.categories.map((cat) => (
-              <span
-                key={cat}
-                style={{
-                  background: '#1e293b',
-                  padding: '6px 12px',
-                  borderRadius: '8px',
-                  fontSize: '0.9rem',
-                  color: '#cbd5e1',
-                }}
-              >
+              <span key={cat} style={{ background: '#1e293b', padding: '6px 12px', borderRadius: '8px', fontSize: '0.9rem', color: '#cbd5e1' }}>
                 {cat}
               </span>
             ))}
           </div>
         </div>
 
-        <h3 style={{ marginBottom: '16px', color: '#94a3b8' }}>
-          Συνδεδεμένοι Παίκτες ({playersList.length})
-        </h3>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-            gap: '16px',
-            marginBottom: '36px',
-          }}
-        >
+        <h3 style={{ marginBottom: '16px', color: '#94a3b8' }}>Συνδεδεμένοι Παίκτες ({playersList.length})</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '16px', marginBottom: '36px' }}>
           {playersList.map((p) => (
             <div
               key={p.id}
@@ -530,21 +515,10 @@ export default function App() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 {p.id === room.hostId && <Crown size={20} color="#fbbf24" />}
                 <span style={{ fontWeight: 'bold', fontSize: '1.15rem' }}>
-                  {p.nickname}{' '}
-                  {p.id === socket.id && (
-                    <span style={{ fontSize: '0.85rem', color: '#818cf8' }}>(Εσύ)</span>
-                  )}
+                  {p.nickname} {p.id === socket.id && <span style={{ fontSize: '0.85rem', color: '#818cf8' }}>(Εσύ)</span>}
                 </span>
               </div>
-              <span
-                style={{
-                  background: '#1e293b',
-                  padding: '6px 12px',
-                  borderRadius: '10px',
-                  fontWeight: 'bold',
-                  color: '#10b981',
-                }}
-              >
+              <span style={{ background: '#1e293b', padding: '6px 12px', borderRadius: '10px', fontWeight: 'bold', color: '#10b981' }}>
                 {p.score} π.
               </span>
             </div>
@@ -552,27 +526,12 @@ export default function App() {
         </div>
 
         {isHost ? (
-          <button
-            className="btn btn-primary"
-            onClick={() => socket.emit('start_round', { roomCode: room.code })}
-          >
+          <button className="btn btn-primary" onClick={() => socket.emit('start_round', { roomCode: room.code })}>
             <Play size={22} /> Γύρισε τη Ρουλέτα (Έναρξη Γύρου)
           </button>
         ) : (
-          <div
-            style={{
-              textAlign: 'center',
-              padding: '22px',
-              background: '#0f172a',
-              borderRadius: '16px',
-              border: '1px solid #334155',
-              color: '#94a3b8',
-              fontSize: '1.1rem',
-            }}
-          >
-            🔒 Περιμένουμε τον αρχηγό (
-            <strong style={{ color: '#f8fafc' }}>{hostPlayer?.nickname}</strong>) να ξεκινήσει το
-            παιχνίδι...
+          <div style={{ textAlign: 'center', padding: '22px', background: '#0f172a', borderRadius: '16px', border: '1px solid #334155', color: '#94a3b8', fontSize: '1.1rem' }}>
+            🔒 Περιμένουμε τον αρχηγό (<strong style={{ color: '#f8fafc' }}>{hostPlayer?.nickname}</strong>) να ξεκινήσει το παιχνίδι...
           </div>
         )}
       </div>
