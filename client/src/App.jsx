@@ -1,0 +1,636 @@
+import { useState, useEffect } from 'react';
+import { io } from 'socket.io-client';
+import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight } from 'lucide-react';
+import confetti from 'canvas-confetti';
+import './App.css';
+
+const socket = io(window.location.hostname === 'localhost' ? 'http://localhost:3001' : window.location.origin);
+
+const GREEK_LETTERS = ['Α', 'Β', 'Γ', 'Δ', 'Ε', 'Ζ', 'Η', 'Θ', 'Ι', 'Κ', 'Λ', 'Μ', 'Ν', 'Ξ', 'Ο', 'Π', 'Ρ', 'Σ', 'Τ', 'Υ', 'Φ', 'Χ', 'Ψ', 'Ω'];
+
+const DECKS = {
+  classic: {
+    name: '🏛️ Κλασικό',
+    desc: 'Όνομα, Ζώο, Φυτό, Πράγμα, Επάγγελμα, Χώρα/Πόλη',
+    categories: ['Όνομα', 'Ζώο', 'Φυτό', 'Πράγμα', 'Επάγγελμα', 'Χώρα / Πόλη'],
+  },
+  greekPop: {
+    name: '🇬🇷 Ελληνική Κουλτούρα',
+    desc: 'Φαγητό, Τραγουδιστής, Ελληνική Σειρά, Νησί, Ατάκα',
+    categories: ['Φαγητό / Γλυκό', 'Τραγουδιστής / Συγκρότημα', 'Ελληνική Σειρά / Ταινία', 'Νησί ή Πόλη', 'Ατάκα / Έκφραση', 'Ομάδα'],
+  },
+  party: {
+    name: '🔥 Καφρίλα & Party',
+    desc: 'Δικαιολογία αργοπορίας, Αιτία χωρισμού, Κάτι στο ψυγείο...',
+    categories: ['Δικαιολογία για αργοπορία', 'Αιτία χωρισμού', 'Κάτι που βρίσκεις στο ψυγείο', 'Κακό δώρο', 'Υπερδύναμη', 'Ψέμα που λέμε όλοι'],
+  },
+};
+
+const playSound = (type) => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === 'tick') {
+      osc.frequency.value = 600;
+      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.05);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.05);
+    } else if (type === 'start') {
+      osc.frequency.value = 880;
+      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.3);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+    } else if (type === 'stop') {
+      osc.type = 'sawtooth';
+      osc.frequency.value = 220;
+      gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.6);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.6);
+    }
+  } catch {
+    // Audio is optional and may be unavailable in some browsers.
+  }
+};
+
+export default function App() {
+  const [nickname, setNickname] = useState('');
+  const [joinCode, setJoinCode] = useState('');
+  const [selectedDeck, setSelectedDeck] = useState('classic');
+  const [room, setRoom] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [spinLetter, setSpinLetter] = useState('Α');
+  const [timeLeft, setTimeLeft] = useState(60);
+  const [copied, setCopied] = useState(false);
+  const [stoppedByMsg, setStoppedByMsg] = useState('');
+  const [mobileTab, setMobileTab] = useState('join');
+
+  useEffect(() => {
+    socket.on('room_joined', (roomData) => {
+      setRoom(roomData);
+    });
+
+    socket.on('room_updated', (roomData) => {
+      setRoom(roomData);
+    });
+
+    socket.on('error_msg', (msg) => {
+      alert(msg);
+    });
+
+    socket.on('round_spinning', ({ letter, room: updatedRoom }) => {
+      setRoom(updatedRoom);
+      setAnswers({});
+      setStoppedByMsg('');
+      let spins = 0;
+      const interval = setInterval(() => {
+        setSpinLetter(GREEK_LETTERS[Math.floor(Math.random() * GREEK_LETTERS.length)]);
+        playSound('tick');
+        spins++;
+        if (spins > 22) {
+          clearInterval(interval);
+          setSpinLetter(letter);
+        }
+      }, 80);
+    });
+
+    socket.on('round_started', (updatedRoom) => {
+      setRoom(updatedRoom);
+      setTimeLeft(60);
+      playSound('start');
+    });
+
+    socket.on('round_stopped', ({ stoppedBy, room: updatedRoom }) => {
+      playSound('stop');
+      setStoppedByMsg(`Ο/Η ${stoppedBy} πάτησε ΣΤΟΠ!`);
+      setRoom(updatedRoom);
+      confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+    });
+
+    return () => {
+      socket.off('room_joined');
+      socket.off('room_updated');
+      socket.off('error_msg');
+      socket.off('round_spinning');
+      socket.off('round_started');
+      socket.off('round_stopped');
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!room || room.state !== 'playing') return;
+    if (timeLeft <= 0) {
+      if (room.hostId === socket.id) {
+        socket.emit('press_stop', { roomCode: room.code, answers });
+      }
+      return;
+    }
+    const timer = setInterval(() => {
+      setTimeLeft((prev) => prev - 1);
+      if (timeLeft <= 10) playSound('tick');
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [room, timeLeft, answers]);
+
+  const handleCreateRoom = () => {
+    if (!nickname.trim()) return alert('Γράψε πρώτα ένα ψευδώνυμο!');
+    socket.emit('create_room', { nickname, deck: selectedDeck });
+  };
+
+  const handleJoinRoom = () => {
+    if (!nickname.trim()) return alert('Γράψε πρώτα ένα ψευδώνυμο!');
+    if (!joinCode.trim()) return alert('Γράψε τον κωδικό δωματίου!');
+    socket.emit('join_room', { roomCode: joinCode, nickname });
+  };
+
+  const handleCopyCode = () => {
+    navigator.clipboard.writeText(room.code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleInputChange = (category, value) => {
+    const updated = { ...answers, [category]: value };
+    setAnswers(updated);
+    socket.emit('update_answers', { roomCode: room.code, answers: updated });
+  };
+
+  const handlePressStop = () => {
+    socket.emit('press_stop', { roomCode: room.code, answers });
+  };
+
+  const checkStartsWithLetter = (word, letter) => {
+    if (!word || !word.trim()) return null;
+    const cleanFirstChar = word.trim()[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return cleanFirstChar === letter;
+  };
+
+  // --- ΟΘΟΝΗ 1: ΑΡΧΙΚΗ / ΕΙΣΟΔΟΣ ---
+  if (!room) {
+    return (
+      <div className="container">
+        <h1>Όνομα - Ζώο - Πράγμα</h1>
+        <p className="subtitle">Multiplayer Online Αρένα • Παίξε με την παρέα σου σε πραγματικό χρόνο</p>
+
+        <div className="input-group" style={{ marginBottom: 0 }}>
+          <label>Το ψευδώνυμό σου</label>
+          <input
+            type="text"
+            placeholder="π.χ. Μπάμπης ο Σουγιάς..."
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+          />
+        </div>
+
+        {/* Καρτέλες επιλογής μόνο για κινητό */}
+        <div className="mobile-tabs">
+          <button
+            className={`mobile-tab-btn ${mobileTab === 'join' ? 'active' : ''}`}
+            onClick={() => setMobileTab('join')}
+          >
+            🔑 Έχω Κωδικό
+          </button>
+          <button
+            className={`mobile-tab-btn ${mobileTab === 'create' ? 'active' : ''}`}
+            onClick={() => setMobileTab('create')}
+          >
+            🆕 Νέο Δωμάτιο
+          </button>
+        </div>
+
+        <div className="lobby-split-grid">
+          {/* Δημιουργία νέου δωματίου */}
+          <div className={`lobby-panel ${mobileTab !== 'create' ? 'hide-on-mobile' : ''}`}>
+            <h2 style={{ marginBottom: '16px', fontSize: '1.3rem' }}>🆕 Δημιουργία Δωματίου</h2>
+            <label>Διάλεξε πακέτο κατηγοριών</label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
+              {Object.entries(DECKS).map(([key, deck]) => (
+                <div
+                  key={key}
+                  className={`deck-card ${selectedDeck === key ? 'active' : ''}`}
+                  style={{ padding: '14px' }}
+                  onClick={() => setSelectedDeck(key)}
+                >
+                  <h3 style={{ fontSize: '1.05rem' }}>{deck.name}</h3>
+                  <p style={{ fontSize: '0.85rem' }}>{deck.desc}</p>
+                </div>
+              ))}
+            </div>
+            <button className="btn btn-primary" onClick={handleCreateRoom}>
+              <Play size={22} /> Φτιάξε Δωμάτιο
+            </button>
+          </div>
+
+          {/* Είσοδος σε υπάρχον δωμάτιο */}
+          <div
+            className={`lobby-panel ${mobileTab !== 'join' ? 'hide-on-mobile' : ''}`}
+            style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+          >
+            <div>
+              <h2 style={{ marginBottom: '12px', fontSize: '1.3rem' }}>🔑 Έχεις Κωδικό;</h2>
+              <p style={{ color: '#94a3b8', marginBottom: '20px', lineHeight: '1.5', fontSize: '0.95rem' }}>
+                Ζήτα τον 4-ψήφιο κωδικό από τον φίλο σου που έφτιαξε το δωμάτιο και μπες κατευθείαν!
+              </p>
+              <div className="input-group">
+                <label>Κωδικός Δωματίου</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  placeholder="A7K9"
+                  style={{
+                    textTransform: 'uppercase',
+                    fontSize: '1.6rem',
+                    textAlign: 'center',
+                    letterSpacing: '6px',
+                    fontWeight: 'bold',
+                  }}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                />
+              </div>
+            </div>
+            <button className="btn btn-primary" style={{ background: '#10b981' }} onClick={handleJoinRoom}>
+              <Users size={22} /> Είσοδος στο Δωμάτιο
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isHost = room.hostId === socket.id;
+  const playersList = Object.values(room.players).sort((a, b) => b.score - a.score);
+  const categories = DECKS[room.deck].categories;
+
+  // --- ΟΘΟΝΗ 2: LOBBY ΑΝΑΜΟΝΗΣ & ΒΑΘΜΟΛΟΓΙΑ ---
+  if (room.state === 'waiting') {
+    const hostPlayer = room.players[room.hostId];
+
+    return (
+      <div className="container">
+        <div
+          style={{
+            background: 'rgba(16, 185, 129, 0.15)',
+            border: '1px solid #10b981',
+            color: '#34d399',
+            padding: '12px 20px',
+            borderRadius: '14px',
+            marginBottom: '24px',
+            fontWeight: '600',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px',
+          }}
+        >
+          <span>✅ Είσαι μέσα στο δωμάτιο!</span>
+          <span style={{ fontSize: '0.9rem', color: '#94a3b8' }}>
+            Αρχηγός: <strong style={{ color: '#fbbf24' }}>{hostPlayer?.nickname}</strong>
+          </span>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '16px',
+            marginBottom: '32px',
+          }}
+        >
+          <div>
+            <h1 style={{ textAlign: 'left', fontSize: '2.4rem' }}>Δωμάτιο Αναμονής</h1>
+            <p style={{ color: '#94a3b8' }}>
+              Πακέτο: <strong>{DECKS[room.deck].name}</strong>
+            </p>
+          </div>
+
+          <div
+            onClick={handleCopyCode}
+            style={{
+              background: '#0f172a',
+              border: '2px dashed #6366f1',
+              padding: '16px 28px',
+              borderRadius: '16px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '16px',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>ΚΩΔΙΚΟΣ ΔΩΜΑΤΙΟΥ</div>
+              <div
+                style={{
+                  fontSize: '2.2rem',
+                  fontWeight: '900',
+                  letterSpacing: '4px',
+                  color: '#818cf8',
+                }}
+              >
+                {room.code}
+              </div>
+            </div>
+            {copied ? <Check size={28} color="#10b981" /> : <Copy size={28} color="#94a3b8" />}
+          </div>
+        </div>
+
+        <h3 style={{ marginBottom: '16px', color: '#94a3b8' }}>
+          Συνδεδεμένοι Παίκτες ({playersList.length})
+        </h3>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+            gap: '16px',
+            marginBottom: '36px',
+          }}
+        >
+          {playersList.map((p) => (
+            <div
+              key={p.id}
+              style={{
+                background: '#0f172a',
+                padding: '20px',
+                borderRadius: '16px',
+                border: p.id === socket.id ? '2px solid #6366f1' : '1px solid #334155',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {p.id === room.hostId && <Crown size={20} color="#fbbf24" />}
+                <span style={{ fontWeight: 'bold', fontSize: '1.15rem' }}>
+                  {p.nickname}{' '}
+                  {p.id === socket.id && (
+                    <span style={{ fontSize: '0.85rem', color: '#818cf8' }}>(Εσύ)</span>
+                  )}
+                </span>
+              </div>
+              <span
+                style={{
+                  background: '#1e293b',
+                  padding: '6px 12px',
+                  borderRadius: '10px',
+                  fontWeight: 'bold',
+                  color: '#10b981',
+                }}
+              >
+                {p.score} π.
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {isHost ? (
+          <button
+            className="btn btn-primary"
+            onClick={() => socket.emit('start_round', { roomCode: room.code })}
+          >
+            <Play size={22} /> Γύρισε τη Ρουλέτα (Έναρξη Γύρου)
+          </button>
+        ) : (
+          <div
+            style={{
+              textAlign: 'center',
+              padding: '22px',
+              background: '#0f172a',
+              borderRadius: '16px',
+              border: '1px solid #334155',
+              color: '#94a3b8',
+              fontSize: '1.1rem',
+            }}
+          >
+            🔒 Περιμένουμε τον αρχηγό (
+            <strong style={{ color: '#f8fafc' }}>{hostPlayer?.nickname}</strong>) να ξεκινήσει το
+            παιχνίδι...
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // --- ΟΘΟΝΗ 3: ΡΟΥΛΕΤΑ ---
+  if (room.state === 'spinning') {
+    return (
+      <div className="container" style={{ textAlign: 'center', padding: '80px 20px' }}>
+        <h2 style={{ marginBottom: '28px', color: '#94a3b8', fontSize: '1.8rem' }}>
+          Η ρουλέτα γυρίζει για όλους...
+        </h2>
+        <div
+          className="letter-badge"
+          style={{ width: '150px', height: '150px', fontSize: '5.5rem', margin: '0 auto' }}
+        >
+          {spinLetter}
+        </div>
+      </div>
+    );
+  }
+
+  // --- ΟΘΟΝΗ 4: ΠΑΙΧΝΙΔΙ ---
+  if (room.state === 'playing') {
+    const allFilled = categories.every((cat) => answers[cat] && answers[cat].trim().length > 1);
+
+    return (
+      <div className="container">
+        <div className="game-header">
+          <div className="letter-box">
+            <div className="letter-badge">{room.currentLetter}</div>
+            <div>
+              <div style={{ fontSize: '0.95rem', color: '#94a3b8' }}>
+                Δωμάτιο: {room.code} • Παίκτες: {playersList.length}
+              </div>
+              <div style={{ fontWeight: 'bold', fontSize: '1.2rem' }}>{DECKS[room.deck].name}</div>
+            </div>
+          </div>
+
+          <div className="timer-box">
+            <Clock size={28} /> {timeLeft}δ
+          </div>
+        </div>
+
+        <div className="categories-grid">
+          {categories.map((cat) => {
+            const isValid = checkStartsWithLetter(answers[cat], room.currentLetter);
+            let inputClass = '';
+            if (isValid === true) inputClass = 'valid-input';
+            if (isValid === false) inputClass = 'invalid-input';
+
+            return (
+              <div className="input-group" key={cat} style={{ marginBottom: 0 }}>
+                <label>{cat}</label>
+                <input
+                  type="text"
+                  className={inputClass}
+                  placeholder={`Από ${room.currentLetter}...`}
+                  value={answers[cat] || ''}
+                  onChange={(e) => handleInputChange(cat, e.target.value)}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <button className="btn btn-stop" onClick={handlePressStop}>
+          <Hand size={28} />{' '}
+          {allFilled ? 'ΣΤΟΠ! ΤΑ ΕΓΡΑΨΑ ΟΛΑ!' : 'ΣΤΟΠ! (Σταμάτα τον χρόνο για όλους)'}
+        </button>
+      </div>
+    );
+  }
+
+  // --- ΟΘΟΝΗ 5: ΤΟ ΔΙΚΑΣΤΗΡΙΟ (ΨΗΦΟΦΟΡΙΑ & ΑΠΟΤΕΛΕΣΜΑΤΑ ΓΥΡΟΥ) ---
+  if (room.state === 'voting') {
+    return (
+      <div className="container">
+        <div style={{ textAlign: 'center', marginBottom: '28px' }}>
+          <span
+            style={{
+              background: 'rgba(239, 68, 68, 0.2)',
+              color: '#f87171',
+              padding: '8px 18px',
+              borderRadius: '20px',
+              fontWeight: 'bold',
+            }}
+          >
+            {stoppedByMsg}
+          </span>
+          <h1 style={{ fontSize: '2.5rem', marginTop: '14px' }}>
+            Το Δικαστήριο • Γράμμα «{room.currentLetter}»
+          </h1>
+          <p style={{ color: '#94a3b8' }}>
+            20π. = Μοναδική κατηγορία • 10π. = Μοναδική λέξη • 5π. = Ίδια λέξη • Πάτα 👎 για να
+            ακυρώσεις άκυρες λέξεις!
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
+          {categories.map((cat) => (
+            <div
+              key={cat}
+              style={{
+                background: '#0f172a',
+                padding: '20px',
+                borderRadius: '16px',
+                border: '1px solid #334155',
+              }}
+            >
+              <div
+                style={{
+                  fontWeight: 'bold',
+                  color: '#818cf8',
+                  fontSize: '1.1rem',
+                  marginBottom: '12px',
+                }}
+              >
+                {cat}
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                  gap: '12px',
+                }}
+              >
+                {playersList.map((p) => {
+                  const ans = p.currentAnswers[cat] || '—';
+                  const pts = p.roundPoints[cat] || 0;
+                  const key = `${p.id}_${cat}`;
+                  const vetoList = room.vetoes[key] || [];
+                  const iVoted = vetoList.includes(socket.id);
+                  const isVetoed = vetoList.length > playersList.length / 2;
+
+                  return (
+                    <div
+                      key={p.id}
+                      style={{
+                        background: '#1e293b',
+                        padding: '12px 16px',
+                        borderRadius: '12px',
+                        border: isVetoed ? '1px solid #ef4444' : '1px solid #334155',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{p.nickname}</div>
+                        <div
+                          style={{
+                            fontWeight: 'bold',
+                            fontSize: '1.05rem',
+                            textDecoration: isVetoed ? 'line-through' : 'none',
+                            color: pts > 0 ? '#10b981' : '#f8fafc',
+                          }}
+                        >
+                          {ans}{' '}
+                          <span style={{ fontSize: '0.85rem', color: '#fbbf24' }}>({pts}π.)</span>
+                        </div>
+                      {ans !== '—' && (
+                        <button
+                          onClick={() =>
+                            socket.emit('toggle_veto', {
+                              roomCode: room.code,
+                              targetPlayerId: p.id,
+                              category: cat,
+                            })
+                          }
+                          title="Ψήφισε Άκυρο"
+                          style={{
+                            background: iVoted ? '#ef4444' : '#0f172a',
+                            color: 'white',
+                            border: '1px solid #475569',
+                            borderRadius: '8px',
+                            padding: '6px 10px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '0.85rem',
+                          }}
+                        >
+                          <ThumbsDown size={15} /> {vetoList.length > 0 && vetoList.length}
+                        </button>
+                      )}
+                    </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {isHost ? (
+          <button
+            className="btn btn-primary"
+            onClick={() => socket.emit('finish_voting', { roomCode: room.code })}
+          >
+            <ArrowRight size={22} /> Επικύρωση Βαθμών & Επόμενος Γύρος
+          </button>
+        ) : (
+          <div
+            style={{
+              textAlign: 'center',
+              padding: '16px',
+              background: '#0f172a',
+              borderRadius: '14px',
+              color: '#94a3b8',
+            }}
+          >
+            ⏳ Ο αρχηγός θα επικυρώσει τους βαθμούς μόλις τελειώσετε τη συζήτηση!
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return null;
+}
