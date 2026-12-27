@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
-import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X } from 'lucide-react';
+import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import './App.css';
+import { QRCodeSVG } from 'qrcode.react';
 
 const socket = io(window.location.hostname === 'localhost' ? 'http://localhost:3001' : window.location.origin);
 
@@ -57,7 +58,10 @@ const playSound = (type) => {
 
 export default function App() {
   const [nickname, setNickname] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('room') || '').toUpperCase();
+  });
   const [selectedDeck, setSelectedDeck] = useState('classic');
   const [roundDuration, setRoundDuration] = useState(60);
   const [customCategories, setCustomCategories] = useState(['Όνομα', 'Ζώο', 'Πράγμα']);
@@ -307,33 +311,62 @@ export default function App() {
                 </form>
 
                 {customCategories.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #334155' }}>
-                    {customCategories.map((cat) => (
-                      <span
-                        key={cat}
-                        style={{
-                          background: '#0f172a',
-                          padding: '4px 10px',
-                          borderRadius: '8px',
-                          fontSize: '0.8rem',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          color: '#e2e8f0',
-                        }}
-                      >
-                        {cat}
-                        <X size={14} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => toggleCategory(cat)} />
-                      </span>
-                    ))}
-                  </div>
-                )}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+            {/* QR Code για σκανάρισμα από κινητό */}
+            <div
+              style={{
+                background: 'white',
+                padding: '10px',
+                borderRadius: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                boxShadow: '0 8px 20px rgba(0,0,0,0.3)',
+              }}
+              title="Σκάναρε με την κάμερα του κινητού!"
+            >
+              <QRCodeSVG
+                value={`${window.location.origin}/?room=${room.code}`}
+                size={96}
+                level="M"
+              />
+            </div>
+
+            {/* Κουτί Κωδικού & Αντιγραφής Link */}
+            <div
+              onClick={() => {
+                navigator.clipboard.writeText(`${window.location.origin}/?room=${room.code}`);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              style={{
+                background: '#0f172a',
+                border: '2px dashed #6366f1',
+                padding: '16px 24px',
+                borderRadius: '16px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '16px',
+              }}
+              title="Πάτα για αντιγραφή έτοιμου link πρόσκλησης!"
+            >
+              <div>
+                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>ΚΩΔΙΚΟΣ (ΠΑΤΑ ΓΙΑ LINK)</div>
+                <div style={{ fontSize: '2.2rem', fontWeight: '900', letterSpacing: '4px', color: '#818cf8' }}>
+                  {room.code}
+                </div>
+              </div>
+              {copied ? <Check size={28} color="#10b981" /> : <Copy size={28} color="#94a3b8" />}
+            </div>
+          </div>
+        )}
               </div>
             )}
-
             <button className="btn btn-primary" onClick={handleCreateRoom}>
-              <Play size={22} /> Φτιάξε Δωμάτιο
+              <Plus size={22} /> Δημιουργία Δωματίου
             </button>
+
           </div>
 
           <div
