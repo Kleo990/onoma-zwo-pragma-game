@@ -3,6 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const path = require('path');
+const { BOT_PROFILES, generateBotAnswers } = require('./botData');
 
 const app = express();
 app.use(cors());
@@ -80,11 +81,40 @@ function calculateScores(room) {
 }
 
 io.on('connection', (socket) => {
-  socket.on('create_room', ({ nickname, deck, roundDuration, customCategories }) => {
+  socket.on('create_room', ({ nickname, deck, roundDuration, customCategories, botDifficulty }) => {
     const roomCode = generateRoomCode();
     const isCustom = deck === 'custom' && Array.isArray(customCategories) && customCategories.length > 0;
     const finalCategories = isCustom ? customCategories : DECKS[deck]?.categories || DECKS.classic.categories;
     const deckName = isCustom ? '✨ Custom Δωμάτιο' : DECKS[deck]?.name || '🏛️ Κλασικό';
+
+    const players = {
+      [socket.id]: {
+        id: socket.id,
+        nickname,
+        isBot: false,
+        score: 0,
+        currentAnswers: {},
+        roudnPoints: {},
+      },
+    };
+
+    // Αν διάλεξε παιχνίδι με Bots, τα βάζουμε κατευθείαν στο δωμάτιο!
+    if (botDifficulty && BOT_PROFILES[botDifficulty]) {
+      BOT_PROFILES[botDifficulty].forEach((bot, idx) => {
+        const botId = `bot_${idx}_${Date.now()}`;
+        players[botId] = {
+          id: botId,
+          nickname: bot.name,
+          isBot: true,
+          difficulty: botDifficulty,
+          stopDelayMin: bot.stopDelayMin,
+          stopDelayMax: bot.stopDelayMax,
+          score: 0,
+          currentAnswers: {},
+          roundPoints: {},
+        };
+      });
+    }
 
     rooms[roomCode] = {
       code: roomCode,
@@ -93,19 +123,13 @@ io.on('connection', (socket) => {
       deckName,
       categories: finalCategories,
       roundDuration: Number(roundDuration) || 60,
+      botDifficulty: botDifficulty || 'none',
+      botTimeout: null,
       state: 'waiting',
       currentLetter: 'Α',
       usedLetters: [],
       vetoes: {},
-      players: {
-        [socket.id]: {
-          id: socket.id,
-          nickname,
-          score: 0,
-          currentAnswers: {},
-          roundPoints: {},
-        },
-      },
+      players,
     };
 
     socket.join(roomCode);
@@ -164,8 +188,45 @@ io.on('connection', (socket) => {
 
     setTimeout(() => {
       if (rooms[roomCode]) {
-        rooms[roomCode].state = 'playing';
-        io.to(roomCode).emit('round_started', rooms[roomCode]);
+        const currentRoom = room[roomCode];
+        currentRoom.state = 'playing';
+
+        // Ετοιμάζουμε τις απαντήσεις των Bots για αυτό το γράμμα
+        let fastestBotDelay = null;
+        let fastestBotName = '';
+
+        Object.values(currentRoom.players).forEach((p) => {
+          if (p.isBot) {
+            p.currentAnswers = generateBotAnswers(chosenLetter, currentRoom.categories, p.difficulty);
+            // Υπολογίζουμε πότε θα πατήσει ΣΤΟΠ το bot (προσαρμοσμένο στον χρόνο γύρου)
+            const ratio = currentRoom.roundDuration / 60;
+            const minSec = Math.max(8, Math.floor(p.stopDelayMin * ratio));
+            const maxSec = Math.max(12, Math.floor(p.stopDelayMax * ratio));
+            const delayMs = (Math.floor(Math.random() * (maxSec - minSec + 1)) + minSec) * 1000;
+
+            if (fastestBotDelay === null || delayMs < fastestBotDelay) {
+              fastestBotDelay = delayMs;
+              fastestBotName = p.nickname;
+            }
+          }
+        });
+
+        // Αν υπάρχουν Bots, βάζουμε χρονόμετρο για να πατήσουν ΣΤΟΠ!
+        if (currentRoom.botTimeout) clearTimeout(currentRoom.botTimeout);
+        if (fastestBotDelay !== null) {
+          currentRoom.botTimeout = setTimeout(() => {
+            if (rooms[roomCode] && rooms[roomCode].state === 'playing') {
+              rooms[roomCode].state = 'voting';
+              calculateScores(rooms[roomCode]);
+              io.to(roomCode).emit('round_stopped', {
+                stoppedBy: fastestBotName,
+                room: rooms[roomCode],
+              });
+            }
+          }, fastestBotDelay);
+        }
+
+        io.to(roomCode).emit('round_started', currentRoom);
       }
     }, 2200);
   });
@@ -180,6 +241,7 @@ io.on('connection', (socket) => {
   socket.on('press_stop', ({ roomCode, answers }) => {
     const room = rooms[roomCode];
     if (!room || room.state !== 'playing') return;
+    if (room.botTimeout) clearTimeout(room.botTimeout);
 
     if (room.players[socket.id]) {
       room.players[socket.id].currentAnswers = answers;

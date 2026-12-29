@@ -64,6 +64,7 @@ export default function App() {
     return (params.get('room') || '').toUpperCase();
   });
   const [showScanner, setShowScanner] = useState(false);
+  const [botDifficulty, setBotDifficulty] =useState('none');
   const [selectedDeck, setSelectedDeck] = useState('classic');
   const [roundDuration, setRoundDuration] = useState(60);
   const [customCategories, setCustomCategories] = useState(['Όνομα', 'Ζώο', 'Πράγμα']);
@@ -151,7 +152,7 @@ export default function App() {
     if (selectedDeck === 'custom' && customCategories.length === 0) {
       return alert('Διάλεξε ή γράψε τουλάχιστον 1 κατηγορία για το Custom δωμάτιο!');
     }
-    socket.emit('create_room', { nickname, deck: selectedDeck, roundDuration, customCategories });
+    socket.emit('create_room', { nickname, deck: selectedDeck, roundDuration, customCategories, botDifficulty });
   };
 
   const handleJoinRoom = () => {
@@ -211,6 +212,33 @@ export default function App() {
           <div className={`lobby-panel ${mobileTab !== 'create' ? 'hide-on-mobile' : ''}`}>
             <h2 style={{ marginBottom: '16px', fontSize: '1.3rem' }}>🆕 Δημιουργία Δωματίου</h2>
 
+            <label>Αντίπαλοι (Παίξε με φίλους ή με Bots)</label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '20px' }}>
+              {[
+                { id: 'none', label: '👥 Μόνο Φίλοι' },
+                { id: 'easy', label: '🤖 Εύκολα Bots' },
+                { id: 'medium', label: '🧠 Μέτρια Bots' },
+                { id: 'hard', label: '🔥 Δύσκολα Bots' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBotDifficulty(opt.id)}
+                  style={{
+                    padding: '10px',
+                    borderRadius: '10px',
+                    border: botDifficulty === opt.id ? '2px solid #6366f1' : '1px solid #334155',
+                    background: botDifficulty === opt.id ? 'rgba(99, 102, 241, 0.2)' : '#1e293b',
+                    color: 'white',
+                    fontWeight: 'bold',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Clock size={16} /> Χρόνος ανά γύρο (δευτερόλεπτα)
             </label>
