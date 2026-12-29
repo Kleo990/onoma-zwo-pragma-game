@@ -21,21 +21,23 @@ export default function QrScannerModal({ onScanSuccess, onClose }) {
           (decodedText) => {
             if (!isScanning) return;
             isScanning = false;
-            html5QrCode.stop().catch(() => {});
+            html5QrCode.stop().catch(() => undefined);
 
             let extractedCode = decodedText.trim();
             try {
               const url = new URL(decodedText);
               const roomParam = url.searchParams.get('room');
               if (roomParam) extractedCode = roomParam;
-            } catch (e) {}
+            } catch {
+              // Keep the raw QR value if it is not a URL.
+            }
 
             onScanSuccess(extractedCode.toUpperCase());
           },
-          () => {}
+          () => undefined
         );
         isScanning = true;
-      } catch (err) {
+      } catch {
         setCamError('Δεν δόθηκε άδεια στην κάμερα ή δεν βρέθηκε κάμερα στη συσκευή.');
       }
     };
@@ -44,7 +46,7 @@ export default function QrScannerModal({ onScanSuccess, onClose }) {
 
     return () => {
       if (isScanning) {
-        html5QrCode.stop().catch(() => {});
+        html5QrCode.stop().catch(() => undefined);
       }
     };
   }, [onScanSuccess]);

@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
-import confetti from 'canvas-confetti';
-import './App.css';
-import { QRCodeSVG } from 'qrcode.react';
 import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import confetti from 'canvas-confetti';
 import QrScannerModal from './QrScannerModal';
+import './App.css';
 
 const socket = io(window.location.hostname === 'localhost' ? 'http://localhost:3001' : window.location.origin);
 
@@ -53,7 +53,7 @@ const playSound = (type) => {
     osc.start();
     osc.stop(ctx.currentTime + 0.3);
   } catch {
-    // Audio is optional and may be unavailable in some browsers.
+    return;
   }
 };
 
@@ -63,12 +63,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return (params.get('room') || '').toUpperCase();
   });
-  const [showScanner, setShowScanner] = useState(false);
-  const [botDifficulty, setBotDifficulty] =useState('none');
   const [selectedDeck, setSelectedDeck] = useState('classic');
   const [roundDuration, setRoundDuration] = useState(60);
   const [customCategories, setCustomCategories] = useState(['Όνομα', 'Ζώο', 'Πράγμα']);
   const [newCatInput, setNewCatInput] = useState('');
+  const [botDifficulty, setBotDifficulty] = useState('none');
   const [room, setRoom] = useState(null);
   const [answers, setAnswers] = useState({});
   const [spinLetter, setSpinLetter] = useState('Α');
@@ -77,56 +76,64 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [stoppedByMsg, setStoppedByMsg] = useState('');
   const [mobileTab, setMobileTab] = useState('join');
+  const [showScanner, setShowScanner] = useState(false);
+
+  const answersRef = useRef(answers);
+  const spinIntervalRef = useRef(null);
 
   useEffect(() => {
-    socket.on('room_joined', setRoom);
-    socket.on('room_updated', setRoom);
-    socket.on('error_msg', alert);
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    socket.on('room_joined', (data) => setRoom(data));
+    socket.on('room_updated', (data) => setRoom(data));
+    socket.on('error_msg', (msg) => alert(msg));
 
     socket.on('round_started', (updatedRoom) => {
+      if (spinIntervalRef.current) clearInterval(spinIntervalRef.current);
       setRoom(updatedRoom);
       setAnswers({});
       setStoppedByMsg('');
       setIsSpinning(true);
 
       let spins = 0;
-      const interval = setInterval(() => {
+      spinIntervalRef.current = setInterval(() => {
         setSpinLetter(GREEK_LETTERS[Math.floor(Math.random() * GREEK_LETTERS.length)]);
         playSound('tick');
         spins++;
-        if (spins > 20) {
-          clearInterval(interval);
+        if (spins >= 20) {
+          clearInterval(spinIntervalRef.current);
           setSpinLetter(updatedRoom.currentLetter);
           setTimeout(() => {
             setIsSpinning(false);
             setTimeLeft(updatedRoom.roundDuration || 60);
             playSound('start');
-          }, 400);
+          }, 500);
         }
-      }, 80);
-    });
-
-    socket.on('round_started', (updatedRoom) => {
-      setRoom(updatedRoom);
-      setTimeLeft(updatedRoom.roundDuration || 60);
-      playSound('start');
+      }, 85);
     });
 
     socket.on('round_stopped', ({ stoppedBy, room: updatedRoom }) => {
+      if (spinIntervalRef.current) clearInterval(spinIntervalRef.current);
+      setIsSpinning(false);
       playSound('stop');
       setStoppedByMsg(`Ο/Η ${stoppedBy} πάτησε ΣΤΟΠ!`);
       setRoom(updatedRoom);
       confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
     });
 
-    return () => socket.off();
+    return () => {
+      if (spinIntervalRef.current) clearInterval(spinIntervalRef.current);
+      socket.off();
+    };
   }, []);
 
   useEffect(() => {
     if (!room || room.state !== 'playing' || isSpinning) return;
     if (timeLeft <= 0) {
       if (room.hostId === socket.id) {
-        socket.emit('press_stop', { roomCode: room.code, answers });
+        socket.emit('press_stop', { roomCode: room.code, answers: answersRef.current });
       }
       return;
     }
@@ -135,7 +142,7 @@ export default function App() {
       if (timeLeft <= 10) playSound('tick');
     }, 1000);
     return () => clearInterval(timer);
-  }, [room, timeLeft, answers]);
+  }, [room, timeLeft, isSpinning]);
 
   const toggleCategory = (cat) => {
     if (customCategories.includes(cat)) {
@@ -169,12 +176,6 @@ export default function App() {
     socket.emit('join_room', { roomCode: joinCode, nickname });
   };
 
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(room.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   const handleInputChange = (category, value) => {
     const updated = { ...answers, [category]: value };
     setAnswers(updated);
@@ -185,7 +186,7 @@ export default function App() {
     if (!word || !word.trim()) return null;
     return word.trim()[0].toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === letter;
   };
-  if (!room) {
+    if (!room) {
     return (
       <div className="container">
         <h1>Όνομα - Ζώο - Πράγμα</h1>
@@ -247,6 +248,7 @@ export default function App() {
                 </button>
               ))}
             </div>
+
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Clock size={16} /> Χρόνος ανά γύρο (δευτερόλεπτα)
             </label>
@@ -266,7 +268,7 @@ export default function App() {
                     cursor: 'pointer',
                   }}
                 >
-                  {sec}"
+                  {sec}
                 </button>
               ))}
             </div>
@@ -296,18 +298,8 @@ export default function App() {
             </div>
 
             {selectedDeck === 'custom' && (
-              <div
-                style={{
-                  background: '#1e293b',
-                  padding: '16px',
-                  borderRadius: '14px',
-                  marginBottom: '20px',
-                  border: '1px solid #334155',
-                }}
-              >
-                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>
-                  Πάτα για επιλογή/αφαίρεση βασικών:
-                </label>
+              <div style={{ background: '#1e293b', padding: '16px', borderRadius: '14px', marginBottom: '20px', border: '1px solid #334155' }}>
+                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>Πάτα για επιλογή/αφαίρεση βασικών:</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
                   {BASIC_CATEGORIES.map((cat) => {
                     const active = customCategories.includes(cat);
@@ -327,16 +319,13 @@ export default function App() {
                           cursor: 'pointer',
                         }}
                       >
-                        {active ? '✓ ' : '+ '}
-                        {cat}
+                        {active ? '✓ ' : '+ '}{cat}
                       </button>
                     );
                   })}
                 </div>
 
-                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>
-                  Πρόσθεσε δική σου κατηγορία:
-                </label>
+                <label style={{ fontSize: '0.9rem', marginBottom: '8px' }}>Πρόσθεσε δική σου κατηγορία:</label>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                   <input
                     type="text"
@@ -369,16 +358,7 @@ export default function App() {
                 </div>
 
                 {customCategories.length > 0 && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '6px',
-                      marginTop: '10px',
-                      paddingTop: '10px',
-                      borderTop: '1px solid #334155',
-                    }}
-                  >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #334155' }}>
                     {customCategories.map((cat) => (
                       <span
                         key={cat}
@@ -394,33 +374,29 @@ export default function App() {
                         }}
                       >
                         {cat}
-                        <X
-                          size={14}
-                          style={{ cursor: 'pointer', color: '#ef4444' }}
-                          onClick={() => toggleCategory(cat)}
-                        />
+                        <X size={14} style={{ cursor: 'pointer', color: '#ef4444' }} onClick={() => toggleCategory(cat)} />
                       </span>
                     ))}
                   </div>
                 )}
               </div>
             )}
-            <button className="btn btn-primary" onClick={handleCreateRoom}>
-              <Plus size={22} /> Δημιουργία Δωματίου
-            </button>
 
+            <button className="btn btn-primary" onClick={handleCreateRoom}>
+              <Play size={22} /> Φτιάξε Δωμάτιο
+            </button>
           </div>
 
           <div
             className={`lobby-panel ${mobileTab !== 'join' ? 'hide-on-mobile' : ''}`}
             style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
           >
-            <div>s
+            <div>
               <h2 style={{ marginBottom: '12px', fontSize: '1.3rem' }}>🔑 Έχεις Κωδικό;</h2>
               <p style={{ color: '#94a3b8', marginBottom: '20px', lineHeight: '1.5', fontSize: '0.95rem' }}>
                 Ζήτα τον 4-ψήφιο κωδικό από τον φίλο σου που έφτιαξε το δωμάτιο και μπες κατευθείαν!
               </p>
-              <div className="input-group">
+              <div className="input-group" style={{ marginBottom: 0 }}>
                 <label>Κωδικός Δωματίου</label>
                 <input
                   type="text"
@@ -438,16 +414,17 @@ export default function App() {
                 />
               </div>
             </div>
+
             <button className="btn btn-primary" style={{ background: '#10b981' }} onClick={handleJoinRoom}>
               <Users size={22} /> Είσοδος στο Δωμάτιο
             </button>
+
             <button
               type="button"
               className="btn"
               style={{
-                background: '#334155',
+                                background: '#334155',
                 color: 'white',
-                marginTop: '12px',
                 border: '1px solid #475569',
               }}
               onClick={() => {
@@ -475,8 +452,9 @@ export default function App() {
   }
 
   const isHost = room.hostId === socket.id;
-  const playersList = Object.values(room.players).sort((a, b) => b.score - a.score);
-  const categories = room.categories;
+  const playersList = Object.values(room.players || {}).sort((a, b) => b.score - a.score);
+  const categories = room.categories || new Array();
+  const deckTitle = room.deckName || DECKS[room.deck]?.name || '🏛️ Κλασικό';
 
   if (room.state === 'waiting') {
     const hostPlayer = room.players[room.hostId];
@@ -508,7 +486,7 @@ export default function App() {
           <div>
             <h1 style={{ textAlign: 'left', fontSize: '2.4rem' }}>Δωμάτιο Αναμονής</h1>
             <p style={{ color: '#94a3b8' }}>
-              Πακέτο: <strong>{room.deckName}</strong> • Χρόνος: <strong>{room.roundDuration}"</strong>
+              Πακέτο: <strong>{deckTitle}</strong> • Χρόνος: <strong>{room.roundDuration || 60}</strong>
             </p>
           </div>
 
@@ -516,7 +494,7 @@ export default function App() {
             <div
               style={{
                 background: 'white',
-                padding: '10px',
+                padding: '14px',
                 borderRadius: '14px',
                 display: 'flex',
                 alignItems: 'center',
@@ -524,7 +502,7 @@ export default function App() {
               }}
               title="Σκάναρε με την κάμερα του κινητού!"
             >
-              <QRCodeSVG value={`${window.location.origin}/?room=${room.code}`} size={92} level="M" />
+              <QRCodeSVG value={`${window.location.origin}/?room=${room.code}`} size={165} level="M" />
             </div>
 
             <div
@@ -555,10 +533,10 @@ export default function App() {
 
         <div style={{ marginBottom: '28px', background: '#0f172a', padding: '16px', borderRadius: '14px', border: '1px solid #334155' }}>
           <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginBottom: '8px' }}>
-            ΚΑΤΗΓΟΡΙΕΣ ΑΥΤΟΥ ΤΟΥ ΔΩΜΑΤΙΟΥ ({room.categories.length}):
+            ΚΑΤΗΓΟΡΙΕΣ ΑΥΤΟΥ ΤΟΥ ΔΩΜΑΤΙΟΥ ({categories.length}):
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {room.categories.map((cat) => (
+            {categories.map((cat) => (
               <span key={cat} style={{ background: '#1e293b', padding: '6px 12px', borderRadius: '8px', fontSize: '0.9rem', color: '#cbd5e1' }}>
                 {cat}
               </span>
@@ -606,24 +584,16 @@ export default function App() {
       </div>
     );
   }
-
-  if (room.state === 'spinning') {
+    if (room.state === 'playing' && isSpinning) {
     return (
       <div className="container" style={{ textAlign: 'center', padding: '80px 20px' }}>
-        <h2 style={{ marginBottom: '28px', color: '#94a3b8', fontSize: '1.8rem' }}>
-          Η ρουλέτα γυρίζει για όλους...
-        </h2>
-        <div
-          className="letter-badge"
-          style={{ width: '150px', height: '150px', fontSize: '5.5rem', margin: '0 auto' }}
-        >
-          {spinLetter}
-        </div>
+        <h2 style={{ marginBottom: '28px', color: '#94a3b8', fontSize: '1.8rem' }}>Η ρουλέτα γυρίζει για όλους...</h2>
+        <div className="letter-badge" style={{ width: '150px', height: '150px', fontSize: '5.5rem', margin: '0 auto' }}>{spinLetter}</div>
       </div>
     );
   }
 
-  if (room.state === 'playing' && isSpinning) {
+  if (room.state === 'playing' && !isSpinning) {
     const allFilled = categories.every((cat) => answers[cat] && answers[cat].trim().length > 1);
     return (
       <div className="container">
@@ -631,13 +601,10 @@ export default function App() {
           <div className="letter-box">
             <div className="letter-badge">{room.currentLetter}</div>
             <div>
-              <div style={{ fontSize: '0.95rem', color: '#94a3b8' }}>
-                Δωμάτιο: {room.code} • Παίκτες: {playersList.length}
-              </div>
-              <div style={{ fontWeight: 'bold', fontSize: '1.2rem' }}>{room.deckName}</div>
+              <div style={{ fontSize: '0.95rem', color: '#94a3b8' }}>Δωμάτιο: {room.code} • Παίκτες: {playersList.length}</div>
+              <div style={{ fontWeight: 'bold', fontSize: '1.2rem' }}>{deckTitle}</div>
             </div>
           </div>
-
           <div className="timer-box">
             <Clock size={28} /> {timeLeft}δ
           </div>
@@ -665,12 +632,8 @@ export default function App() {
           })}
         </div>
 
-        <button
-          className="btn btn-stop"
-          onClick={() => socket.emit('press_stop', { roomCode: room.code, answers })}
-        >
-          <Hand size={28} />{' '}
-          {allFilled ? 'ΣΤΟΠ! ΤΑ ΕΓΡΑΨΑ ΟΛΑ!' : 'ΣΤΟΠ! (Σταμάτα τον χρόνο για όλους)'}
+        <button className="btn btn-stop" onClick={() => socket.emit('press_stop', { roomCode: room.code, answers })}>
+          <Hand size={28} /> {allFilled ? 'ΣΤΟΠ! ΤΑ ΕΓΡΑΨΑ ΟΛΑ!' : 'ΣΤΟΠ! (Σταμάτα τον χρόνο για όλους)'}
         </button>
       </div>
     );
@@ -680,60 +643,23 @@ export default function App() {
     return (
       <div className="container">
         <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <span
-            style={{
-              background: 'rgba(239, 68, 68, 0.2)',
-              color: '#f87171',
-              padding: '8px 18px',
-              borderRadius: '20px',
-              fontWeight: 'bold',
-            }}
-          >
+          <span style={{ background: 'rgba(239, 68, 68, 0.2)', color: '#f87171', padding: '8px 18px', borderRadius: '20px', fontWeight: 'bold' }}>
             {stoppedByMsg}
           </span>
-          <h1 style={{ fontSize: '2.5rem', marginTop: '14px' }}>
-            Το Δικαστήριο • Γράμμα «{room.currentLetter}»
-          </h1>
-          <p style={{ color: '#94a3b8' }}>
-            20π. = Μοναδική κατηγορία • 10π. = Μοναδική λέξη • 5π. = Ίδια λέξη • Πάτα 👎 για
-            ακύρωση!
-          </p>
+          <h1 style={{ fontSize: '2.5rem', marginTop: '14px' }}>Το Δικαστήριο • Γράμμα «{room.currentLetter}»</h1>
+          <p style={{ color: '#94a3b8' }}>20π. = Μοναδική κατηγορία • 10π. = Μοναδική λέξη • 5π. = Ίδια λέξη • Πάτα 👎 για ακύρωση!</p>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
           {categories.map((cat) => (
-            <div
-              key={cat}
-              style={{
-                background: '#0f172a',
-                padding: '20px',
-                borderRadius: '16px',
-                border: '1px solid #334155',
-              }}
-            >
-              <div
-                style={{
-                  fontWeight: 'bold',
-                  color: '#818cf8',
-                  fontSize: '1.1rem',
-                  marginBottom: '12px',
-                }}
-              >
-                {cat}
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-                  gap: '12px',
-                }}
-              >
+            <div key={cat} style={{ background: '#0f172a', padding: '20px', borderRadius: '16px', border: '1px solid #334155' }}>
+              <div style={{ fontWeight: 'bold', color: '#818cf8', fontSize: '1.1rem', marginBottom: '12px' }}>{cat}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' }}>
                 {playersList.map((p) => {
-                  const ans = p.currentAnswers[cat] || '—';
-                  const pts = p.roundPoints[cat] || 0;
+                  const ans = (p.currentAnswers && p.currentAnswers[cat]) || '—';
+                  const pts = (p.roundPoints && p.roundPoints[cat]) || 0;
                   const key = `${p.id}_${cat}`;
-                  const vetoList = room.vetoes[key] || [];
+                  const vetoList = (room.vetoes && room.vetoes[key]) || new Array();
                   const iVoted = vetoList.includes(socket.id);
                   const isVetoed = vetoList.length > playersList.length / 2;
 
@@ -752,29 +678,14 @@ export default function App() {
                     >
                       <div>
                         <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{p.nickname}</div>
-                        <div
-                          style={{
-                            fontWeight: 'bold',
-                            fontSize: '1.05rem',
-                            textDecoration: isVetoed ? 'line-through' : 'none',
-                            color: pts > 0 ? '#10b981' : '#f8fafc',
-                          }}
-                        >
-                          {ans}{' '}
-                          <span style={{ fontSize: '0.85rem', color: '#fbbf24' }}>({pts}π.)</span>
+                        <div style={{ fontWeight: 'bold', fontSize: '1.05rem', textDecoration: isVetoed ? 'line-through' : 'none', color: pts > 0 ? '#10b981' : '#f8fafc' }}>
+                          {ans} <span style={{ fontSize: '0.85rem', color: '#fbbf24' }}>({pts}π.)</span>
                         </div>
                       </div>
 
                       {ans !== '—' && (
                         <button
-                          onClick={() =>
-                            socket.emit('toggle_veto', {
-                              roomCode: room.code,
-                              targetPlayerId: p.id,
-                              category: cat,
-                            })
-                          }
-                          title="Ψήφισε Άκυρο"
+                          onClick={() => socket.emit('toggle_veto', { roomCode: room.code, targetPlayerId: p.id, category: cat })}
                           style={{
                             background: iVoted ? '#ef4444' : '#0f172a',
                             color: 'white',
@@ -785,7 +696,6 @@ export default function App() {
                             display: 'flex',
                             alignItems: 'center',
                             gap: '4px',
-                            fontSize: '0.85rem',
                           }}
                         >
                           <ThumbsDown size={15} /> {vetoList.length > 0 && vetoList.length}
@@ -800,22 +710,11 @@ export default function App() {
         </div>
 
         {isHost ? (
-          <button
-            className="btn btn-primary"
-            onClick={() => socket.emit('finish_voting', { roomCode: room.code })}
-          >
+          <button className="btn btn-primary" onClick={() => socket.emit('finish_voting', { roomCode: room.code })}>
             <ArrowRight size={22} /> Επικύρωση Βαθμών & Επόμενος Γύρος
           </button>
         ) : (
-          <div
-            style={{
-              textAlign: 'center',
-              padding: '16px',
-              background: '#0f172a',
-              borderRadius: '14px',
-              color: '#94a3b8',
-            }}
-          >
+          <div style={{ textAlign: 'center', padding: '16px', background: '#0f172a', borderRadius: '14px', color: '#94a3b8' }}>
             ⏳ Ο αρχηγός θα επικυρώσει τους βαθμούς μόλις τελειώσετε τη συζήτηση!
           </div>
         )}
