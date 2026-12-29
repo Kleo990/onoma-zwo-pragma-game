@@ -72,6 +72,7 @@ export default function App() {
   const [room, setRoom] = useState(null);
   const [answers, setAnswers] = useState({});
   const [spinLetter, setSpinLetter] = useState('Α');
+  const [isSpinning, setIsSpinning] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
   const [copied, setCopied] = useState(false);
   const [stoppedByMsg, setStoppedByMsg] = useState('');
@@ -82,18 +83,25 @@ export default function App() {
     socket.on('room_updated', setRoom);
     socket.on('error_msg', alert);
 
-    socket.on('round_spinning', ({ letter, room: updatedRoom }) => {
+    socket.on('round_started', (updatedRoom) => {
       setRoom(updatedRoom);
       setAnswers({});
       setStoppedByMsg('');
+      setIsSpinning(true);
+
       let spins = 0;
       const interval = setInterval(() => {
         setSpinLetter(GREEK_LETTERS[Math.floor(Math.random() * GREEK_LETTERS.length)]);
         playSound('tick');
         spins++;
-        if (spins > 22) {
+        if (spins > 20) {
           clearInterval(interval);
-          setSpinLetter(letter);
+          setSpinLetter(updatedRoom.currentLetter);
+          setTimeout(() => {
+            setIsSpinning(false);
+            setTimeLeft(updatedRoom.roundDuration || 60);
+            playSound('start');
+          }, 400);
         }
       }, 80);
     });
@@ -115,7 +123,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!room || room.state !== 'playing') return;
+    if (!room || room.state !== 'playing' || isSpinning) return;
     if (timeLeft <= 0) {
       if (room.hostId === socket.id) {
         socket.emit('press_stop', { roomCode: room.code, answers });
@@ -615,7 +623,7 @@ export default function App() {
     );
   }
 
-  if (room.state === 'playing') {
+  if (room.state === 'playing' && isSpinning) {
     const allFilled = categories.every((cat) => answers[cat] && answers[cat].trim().length > 1);
     return (
       <div className="container">
