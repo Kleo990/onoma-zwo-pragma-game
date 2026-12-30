@@ -3,7 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const path = require('path');
-const { BOT_PROFILES, generateBotAnswers } = require('./botData');
+const { BOT_PROFILES, generateBotAnswers, TEACHERS_LIST } = require('./botData');
 
 const app = express();
 app.use(cors());
@@ -85,6 +85,16 @@ function calculateScores(room) {
 async function checkWordExistsOnline (word, category) {
   const cleanWord = word.trim();
   if (cleanWord.length < 2) return false;
+
+  // Αν η κατηογρία είναι Καθηγητές, ελέγχουμε ΑΠΟΚΛΕΙΣΤΙΚΑ τη λίστα των καθηγητών σου!
+  const cleanCat = (category || '').trim().toLowerCase();
+  if (cleanCat === 'καθηγητές' || cleanCat === 'καθηγητής' || cleanCat === 'καθηγητες' || cleanCat === 'καθηγητης' || cleanCat === 'Καθηγητές' || cleanCat === 'Καθηγητες' || cleanCat === 'Καθηγητής' || cleanCat === 'Καθηγητης') {
+    const normInput = cleanWord.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return TEACHERS_LIST.some((teacher) => {
+      const normTeacher = teacher.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return normTeacher === normInput;
+    });
+  }
 
   try {
     // 1. Έλεγχος στο Ελληνικό Βικιλεξικό (Wiktionary API)
