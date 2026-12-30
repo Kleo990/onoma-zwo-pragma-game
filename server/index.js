@@ -137,7 +137,7 @@ async function checkWordExistsOnline (word, category) {
 }
 
 io.on('connection', (socket) => {
-  socket.on('create_room', ({ nickname, deck, roundDuration, customCategories, botDifficulty }) => {
+  socket.on('create_room', ({ nickname, deck, roundDuration, customCategories, botDifficulty, maxRounds }) => {
     const roomCode = generateRoomCode();
     const isCustom = deck === 'custom' && Array.isArray(customCategories) && customCategories.length > 0;
     const finalCategories = isCustom ? customCategories : DECKS[deck]?.categories || DECKS.classic.categories;
@@ -186,6 +186,8 @@ io.on('connection', (socket) => {
       vetoes: {},
       autoRejected: {},
       players,
+      maxRounds: Number(maxRounds) || 5,
+      currentRound: 0,
     };
 
     socket.join(roomCode);
@@ -225,6 +227,7 @@ io.on('connection', (socket) => {
   socket.on('start_round', ({ roomCode }) => {
     const room = rooms[roomCode];
     if (!room || room.hostId !== socket.id) return;
+    room.currentRound += 1;
 
     const available = GREEK_LETTERS.filter((l) => !room.usedLetters.includes(l));
     const pool = available.length > 0 ? available : GREEK_LETTERS;
@@ -360,7 +363,27 @@ io.on('connection', (socket) => {
       p.score += totalRound;
     });
 
+    if (room.currentRound >= room.maxRounds) {
+      room.state = 'finished';
+    } else {
+      room.state = 'waiting';
+    }
+    io.to(roomCode).emit('room_updated', room);
+  });
+
+  socket.on('restart_game', ({ roomCode }) => {
+    const room = rooms[roomCode];
+    if (!room || room.hostId !== socket.id) return;
+
+    room.currentRound = 0;
+    room.usedLetters = [];
     room.state = 'waiting';
+    Object.values(room.players).forEach((p) => {
+      p.score = 0;
+      p.currentAnswers = {};
+      p.roundPoints = {};
+    });
+
     io.to(roomCode).emit('room_updated', room);
   });
 

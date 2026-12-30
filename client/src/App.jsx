@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
-import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera, Search } from 'lucide-react';
+import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera, Search, Trophy, RotateCcw } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import confetti from 'canvas-confetti';
 import QrScannerModal from './QrScannerModal';
@@ -66,6 +66,7 @@ export default function App() {
   });
   const [selectedDeck, setSelectedDeck] = useState('classic');
   const [roundDuration, setRoundDuration] = useState(60);
+  const [maxRounds, setMaxRounds] = useState(15);
   const [customCategories, setCustomCategories] = useState(['Όνομα', 'Ζώο', 'Πράγμα']);
   const [newCatInput, setNewCatInput] = useState('');
   const [botDifficulty, setBotDifficulty] = useState('none');
@@ -188,7 +189,7 @@ export default function App() {
     if (selectedDeck === 'custom' && customCategories.length === 0) {
       return alert('Διάλεξε ή γράψε τουλάχιστον 1 κατηγορία για το Custom δωμάτιο!');
     }
-    socket.emit('create_room', { nickname, deck: selectedDeck, roundDuration, customCategories, botDifficulty });
+    socket.emit('create_room', { nickname, deck: selectedDeck, roundDuration, customCategories, botDifficulty, maxRounds });
   };
 
   const handleJoinRoom = () => {
@@ -290,6 +291,30 @@ export default function App() {
                   }}
                 >
                   {sec}
+                </button>
+              ))}
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Trophy size={16} /> Σύνολο Γύρων
+            </label>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
+              {[3, 5, 8, 10].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setMaxRounds(r)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '10px',
+                    border: maxRounds === r ? '2px solid #f59e0b' : '1px solid #334155',
+                    background: maxRounds === r ? 'rgba(245, 158, 11, 0.2)' : '#1e293b',
+                    color: 'white',
+                    fontWeight: 'bold',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {r}
                 </button>
               ))}
             </div>
@@ -595,7 +620,7 @@ export default function App() {
 
         {isHost ? (
           <button className="btn btn-primary" onClick={() => socket.emit('start_round', { roomCode: room.code })}>
-            <Play size={22} /> Γύρισε τη Ρουλέτα (Έναρξη Γύρου)
+            <Play size={22} /> Γύρισε τη Ρουλέτα (Γύρος {(room.currentRound || 0) + 1}/{room.maxRounds || 5})
           </button>
         ) : (
           <div style={{ textAlign: 'center', padding: '22px', background: '#0f172a', borderRadius: '16px', border: '1px solid #334155', color: '#94a3b8', fontSize: '1.1rem' }}>
@@ -839,6 +864,60 @@ export default function App() {
           </div>
         )}
       </div>
+    );
+  }
+  if (room.state === 'finished') {
+    const [first, second, third] = playersList;
+
+    return (
+      <div className="container" style={{ textAlign: 'center' }}>
+        <Trophy size={64} color="#fbbf24" style={{ margin: '0 auto 12px' }} />
+        <h1>Τελικά Αποτελέσματα</h1>
+        <p style={{ color: '#94a3b8' }}>Ολοκληρώθηκαν και οι {room.maxRounds} γύροι!</p>
+
+        <div style={{ diplay: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: '14px', margin: '36px 0', minHeight: '220px' }}>
+          {second && (
+            <div style={{ flex: 1, maxWidth: '180px' }}>
+              <div style={{ fontWeight: 'bold' }}>{second.nickname}</div>
+              <div style={{ color: '#94a3b8', marginBottom: '8px' }}>{second.score} π.</div>
+              <div style={{ height: '1110px', background: 'linear-gradient(180deg, #94a3b8, #475569)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: '2.5rem' }}>
+                🥈
+              </div>
+            </div>
+          )}
+
+          {first && (
+            <div style={{ flex: 1, maxWidth: '200px' }}>
+              <Crown size={32} color="#fbbf24" style={{ margin: '0 auto 4px' }} />
+              <div style={{ fontWeight: '900', fontSize: '1.3rem', color: '#fbbf24' }}>{first.nickname}</div>
+              <div style={{ color: '#10b981', fontWeight: '900', marginBottom: '8px' }}>{first.score} π.</div>
+              <div style={{ height: '155px', background: 'linear-gradient(180deg, #fbbf24, #d97706)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: '3.2rem' }}>
+                🥇
+              </div>
+            </div>
+          )}
+
+          {third && (
+            <div style={{ flex: 1, maxWidth: '180px' }}>
+              <div style={{ fontWeight: 'bold' }}>{third.nickname}</div>
+              <div style={{ color: '#94a3b8', marginBottom: '8px' }}>{third.score} π.</div>
+              <div style={{ height: '85px', background: 'linear-gradient(180deg, #d97706, #78350f)', borderRadius: '16px 16px 0 0', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: '2.2rem' }}>
+                🥉
+              </div>
+            </div>
+          )}
+        </div>
+        
+        {isHost ? (
+          <button className="btn btn-primary" onClick={() => socket.emit('restart_game', { roomCode: room.code })}>
+            <RotateCcw size={22}/> Παίξε Νέο Παιχνίδι (Ίδια Παρέα)
+          </button>
+        ) : (
+          <div style={{ padding: '16px', background: '#0f172a', borderRadius: '14px', color: '#94a3b8' }}>
+            ⏳ Περιμένουμε τον αρχηγό να ξεκινήσει νέο τουρνουά!
+          </div>
+        )}
+        </div>
     );
   }
 
