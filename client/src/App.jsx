@@ -615,7 +615,24 @@ export default function App() {
   }
 
   if (room.state === 'playing' && !isSpinning) {
-    const allFilled = categories.every((cat) => answers[cat] && answers[cat].trim().length > 1);
+    const isMissingTeacherCategory = (cat) => {
+      const cleanCat = cat.trim().toLowerCase();
+      const isTeacher = 
+        cleanCat === 'καθηγητές' ||
+        cleanCat === 'καθηγητής' ||
+        cleanCat === 'καθηγητες' ||
+        cleanCat === 'καθηγητης' ||
+        cleanCat === 'Καθηγητές' ||
+        cleanCat === 'Καθηγητες' ||
+        cleanCat === 'Καθηγητής' ||
+        cleanCat === 'Καθηγητης';
+      return isTeacher && ['Ξ', 'Θ', 'Ο', 'Ω'].includes(room.currentLetter);
+    };
+
+    const allFilled = categories.every(
+      (cat) => isMissingTeacherCategory(cat) || (answers[cat] && answers[cat].trim().length > 1)
+    );
+    
     return (
       <div className="container">
         <div className="game-header">
@@ -633,10 +650,35 @@ export default function App() {
 
         <div className="categories-grid">
           {categories.map((cat) => {
+            if (isMissingTeacherCategory(cart)) {
+              return (
+                <div className="input-group" key={cat} style={{ marginBottom: 0}}>
+                  <label>{cat}</label>
+                  <div
+                    style={{
+                      width: '100%',
+                      padding: '18px 22px',
+                      borderRadius: '14px',
+                      border: '2px dashed #475569',
+                      background: 'rgba(15, 23, 42, 0.6)',
+                      color: '#94a3b8',
+                      fontSize: '1.15rem',
+                      fontWeight: '800',
+                      fontStyle: 'italic',
+                      letterSpacing: '1px',
+                      userSelect: 'none',
+                    }}
+                  >
+                    🚫 ΔΕΝ ΥΠΑΡΧΕΙ
+                  </div>
+                </div>
+              );
+            }
+
             const isValid = checkStartsWithLetter(answers[cat], room.currentLetter);
             let inputClass = '';
             if (isValid === true) inputClass = 'valid-input';
-            if (isValid === false) inputClass = 'invalid-input';
+            if (isValid === false) inputClass = 'input-input';
 
             return (
               <div className="input-group" key={cat} style={{ marginBottom: 0 }}>
@@ -653,8 +695,12 @@ export default function App() {
           })}
         </div>
 
-        <button className="btn btn-stop" onClick={() => socket.emit('press_stop', { roomCode: room.code, answers })}>
-          <Hand size={28} /> {allFilled ? 'ΣΤΟΠ! ΤΑ ΕΓΡΑΨΑ ΟΛΑ!' : 'ΣΤΟΠ! (Σταμάτα τον χρόνο για όλους)'}
+        <button
+          className="btn btn-stop"
+          onClick={() => socket.emit('press_stop', { roomCode: room.code, answers })}
+        >
+          <Hand size={28} />{' '}
+          {allFilled ? 'ΣΤΟΠ! ΤΑ ΕΓΡΑΨΑ ΟΛΑ!' : 'ΣΤΟΠ! (Σταμάτα τον χρόνο για όλους)'}
         </button>
       </div>
     );
