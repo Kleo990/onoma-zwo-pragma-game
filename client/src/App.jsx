@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
-import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera } from 'lucide-react';
+import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera, Search } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import confetti from 'canvas-confetti';
 import QrScannerModal from './QrScannerModal';
@@ -75,6 +75,8 @@ export default function App() {
   const [timeLeft, setTimeLeft] = useState(60);
   const [copied, setCopied] = useState(false);
   const [stoppedByMsg, setStoppedByMsg] = useState('');
+  const [checkBanner, setCheckBanner] = useState(null);
+  const [checkingKey, setCheckingKey] = useState(null);
   const [mobileTab, setMobileTab] = useState('join');
   const [showScanner, setShowScanner] = useState(false);
 
@@ -96,6 +98,7 @@ export default function App() {
       setAnswers({});
       setStoppedByMsg('');
       setIsSpinning(true);
+      setCheckBanner(null);
 
       let spins = 0;
       spinIntervalRef.current = setInterval(() => {
@@ -121,6 +124,18 @@ export default function App() {
       setStoppedByMsg(`Ο/Η ${stoppedBy} πάτησε ΣΤΟΠ!`);
       setRoom(updatedRoom);
       confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+    });
+
+    socket.on('word_check_result', ({ exists, word, playerName, category, room: updatedRoom }) => {
+      setCheckingKey(null);
+      setRoom(updatedRoom);
+      setCheckBanner({
+        exists,
+        text: exists
+          ? `✅ ΤΟ «${word.toUpperCase()}» ΥΠΑΡΧΕΙ! (${playerName} - ${category})`
+          : `❌ ΤΟ «${word.toUpperCase()}» ΔΕΝ ΥΠΑΡΧΕΙ! Ακυρώθηκε αυτόματα.`,
+      });
+      if (!exists) playSound('stop');
     });
 
     return () => {
@@ -650,6 +665,24 @@ export default function App() {
           <p style={{ color: '#94a3b8' }}>20π. = Μοναδική κατηγορία • 10π. = Μοναδική λέξη • 5π. = Ίδια λέξη • Πάτα 👎 για ακύρωση!</p>
         </div>
 
+        {checkBanner && (
+          <div
+            style={{
+              background: checkBanner.exists ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.25)',
+              border: `2px solid ${checkBanner.exists ? '#10b981' : '#ef4444'}`,
+              color: checkBanner.exists ? '#34d399' : '#fca5a5',
+              padding: '16px 20px',
+              borderRadius: '14px',
+              marginBottom: '20px',
+              fontWeight: '900',
+              fontSize: '1.15rem',
+              textAlign: 'center',
+              letterSpacing: '0.5px',
+            }}
+          >
+            {checkBanner.text}
+          </div>
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
           {categories.map((cat) => (
             <div key={cat} style={{ background: '#0f172a', padding: '20px', borderRadius: '16px', border: '1px solid #334155' }}>
@@ -683,23 +716,58 @@ export default function App() {
                         </div>
                       </div>
 
-                      {ans !== '—' && (
-                        <button
-                          onClick={() => socket.emit('toggle_veto', { roomCode: room.code, targetPlayerId: p.id, category: cat })}
-                          style={{
-                            background: iVoted ? '#ef4444' : '#0f172a',
-                            color: 'white',
-                            border: '1px solid #475569',
-                            borderRadius: '8px',
-                            padding: '6px 10px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          <ThumbsDown size={15} /> {vetoList.length > 0 && vetoList.length}
-                        </button>
+                                            {ans !== '—' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {isHost && (
+                            <button
+                              onClick={() => {
+                                setCheckingKey(key);
+                                socket.emit('verify_word', {
+                                  roomCode: room.code,
+                                  targetPlayerId: p.id,
+                                  category: cat,
+                                });
+                              }}
+                              disabled={checkingKey === key}
+                              title="Έλεγχος αν υπάρχει η λέξη (Μόνο για Αρχηγό)"
+                              style={{
+                                background: '#1d4ed8',
+                                color: 'white',
+                                border: '1px solid #3b82f6',
+                                borderRadius: '8px',
+                                padding: '6px 9px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Search size={15} />
+                            </button>
+                          )}
+
+                          <button
+                            onClick={() =>
+                              socket.emit('toggle_veto', {
+                                roomCode: room.code,
+                                targetPlayerId: p.id,
+                                category: cat,
+                              })
+                            }
+                            style={{
+                              background: iVoted ? '#ef4444' : '#0f172a',
+                              color: 'white',
+                              border: '1px solid #475569',
+                              borderRadius: '8px',
+                              padding: '6px 10px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                            }}
+                          >
+                            <ThumbsDown size={15} /> {vetoList.length > 0 && vetoList.length}
+                          </button>
+                        </div>
                       )}
                     </div>
                   );

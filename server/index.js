@@ -60,7 +60,8 @@ function calculateScores(room) {
     players.forEach((p) => {
       const ans = (p.currentAnswers[cat] || '').trim();
       const key = `${p.id}_${cat}`;
-      const isVetoed = room.vetoes[key] && room.vetoes[key].length > players.length / 2;
+      const isAutoRejected = room.autoRejected && room.autoRejected[key];
+      const isVetoed = isAutoRejected || (room.vetoes[key] && room.vetoes[key].length > players.length / 2);
 
       if (!isVetoed && ans.length > 1 && normalizeFirstLetter(ans) === room.currentLetter) {
         validEntries.push({
@@ -81,6 +82,50 @@ function calculateScores(room) {
   });
 }
 
+async function checkWordExistsOnline (word, category) {
+  const cleanWord = word.trim();
+  if (cleanWord.length < 2) return false;
+
+  try {
+    // 1. Έλεγχος στο Ελληνικό Βικιλεξικό (Wiktionary API)
+    const wiktRes = await fetch(
+      `https://el.wiktionary.org/w/api.php?action=query&titles=${encodeURIComponent(cleanWord)}&format=json&origin=*`
+    );
+    const wiktData = await wiktRes.json();
+    const wiktPages = wiktData?.query?.pages || {};
+    if (!wiktPages['-1']) return true; // Βρέθηκε στο λεξικό!
+
+    // 2. Έλεγχος στην Ελληνική Βικιπαίδεια (για Ονόματα, Πόλεις, Χώρες, Ζώα, Φυτά, Τραγουδιστές κτλ.)
+    const wikiRes = await fetch(
+      `https://el.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanWord)}&srlimit=1&format=json&origin=*`
+    );
+    const wikiData = await wikiRes.json();
+    const firstHit = wikiData?.query?.search?.[0]?.title || '';
+    const normWord = cleanWord.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const normHit = firstHit.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (normHit && (normHit === normWord || normHit.startsWith(normWord + ' ') || normHit.includes(' ' + normWord))) {
+      return true;
+    }
+
+    // 3. Έλεγχος στο Google Suggest (αν ο κόσμος το ψάχνει όντως στο Google στα ελληνικά)
+    const gRes = await fetch(
+      `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(cleanWord)}`
+    );
+    const gData = await gRes.json();
+    const suggestions = gData?.[1] || [];
+    const exactMatch = suggestions.some((s) => {
+      const normS = s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return normS === normWord || normS.startsWith(normWord + ' ');
+    });
+    if (exactMatch) return true;
+
+    return false;
+  } catch (err) {
+    // Αν υπάρξει πρόβλημα δικτύου στον έλεγχο, δεν αδικούμε τον παίκτη
+    return true;
+  }
+}
+
 io.on('connection', (socket) => {
   socket.on('create_room', ({ nickname, deck, roundDuration, customCategories, botDifficulty }) => {
     const roomCode = generateRoomCode();
@@ -95,7 +140,7 @@ io.on('connection', (socket) => {
         isBot: false,
         score: 0,
         currentAnswers: {},
-        roudnPoints: {},
+        roundPoints: {},
       },
     };
 
@@ -129,6 +174,7 @@ io.on('connection', (socket) => {
       currentLetter: 'Α',
       usedLetters: [],
       vetoes: {},
+      autoRejected: {},
       players,
     };
 
@@ -166,7 +212,7 @@ io.on('connection', (socket) => {
     socket.emit('room_joined', room);
   });
 
-    socket.on('start_round', ({ roomCode }) => {
+  socket.on('start_round', ({ roomCode }) => {
     const room = rooms[roomCode];
     if (!room || room.hostId !== socket.id) return;
 
@@ -178,6 +224,7 @@ io.on('connection', (socket) => {
     room.currentLetter = chosenLetter;
     room.state = 'playing';
     room.vetoes = {};
+    room.autoRejected = {};
 
     let fastestBotDelay = null;
     let fastestBotName = '';
@@ -256,6 +303,42 @@ io.on('connection', (socket) => {
 
     calculateScores(room);
     io.to(roomCode).emit('room_updated', room);
+  });
+
+  socket.on('verify_word', async ({ roomCode, targetPlayerId, category }) => {
+    const room = rooms[roomCode];
+    if (!room || room.state !== 'voting' || room.hostId !== socket.id) return;
+
+    const targetPlayer = room.players[targetPlayerId];
+    if (!targetPlayer) return;
+
+    const word = (targetPlayer.currentAnswers[category] || '').trim();
+    if (!word) return;
+
+    const exists = await checkWordExistsOnline(word, category);
+    const key = `${targetPlayerId}_${category}`;
+
+    if (!exists) {
+      if (!room.autoRejected) room.autoRejected = {};
+      room.autoRejected[key] = true;
+      calculateScores(room);
+
+      io.to(roomCode).emit('word_check_result', {
+        exists: false,
+        word,
+        playerName: targetPlayer.nickname,
+        category,
+        room,
+      });
+    } else {
+      io.to(roomCode).emit('word_check_result', {
+        exists: true,
+        word,
+        playerName: targetPlayer.nickname,
+        category,
+        room,
+      });
+    }
   });
 
   socket.on('finish_voting', ({ roomCode }) => {
