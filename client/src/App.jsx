@@ -129,11 +129,16 @@ export default function App() {
     socket.on('word_check_result', ({ exists, word, playerName, category, room: updatedRoom }) => {
       setCheckingKey(null);
       setRoom(updatedRoom);
+      const upperNoAccents = word
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+
       setCheckBanner({
         exists,
         text: exists
-          ? `✅ ΤΟ «${word.toUpperCase()}» ΥΠΑΡΧΕΙ! (${playerName} - ${category})`
-          : `❌ ΤΟ «${word.toUpperCase()}» ΔΕΝ ΥΠΑΡΧΕΙ! Ακυρώθηκε αυτόματα.`,
+          ? `✅ ΤΟ «${upperNoAccents}» ΥΠΑΡΧΕΙ! (${playerName} - ${category})`
+          : `❌ ΤΟ «${upperNoAccents}» ΔΕΝ ΥΠΑΡΧΕΙ! Ακυρώθηκε αυτόματα.`,
       });
       if (!exists) playSound('stop');
     });
