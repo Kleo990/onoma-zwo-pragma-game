@@ -354,6 +354,7 @@ io.on('connection', (socket) => {
   socket.on('press_stop', ({ roomCode, answers }) => {
     const room = rooms[roomCode];
     if (!room || room.state !== 'playing') return;
+
     if (roomTimers[roomCode]) clearTimeout(roomTimers[roomCode]);
 
     if (room.players[socket.id]) {
@@ -363,26 +364,7 @@ io.on('connection', (socket) => {
     room.stoppedById = socket.id;
     room.state = 'voting';
     calculateScores(room);
-    players.forEach((p) => (p.roundCoins = 0));
-
-    if (room.stoppedById && room.players[room.stoppedById]) {
-      room.players[room.stoppedById].roundCoins += 3;
-    }
-
-    categories.forEach((cat) => {
-      const validPlayers = players.filter((p) => (p.roundPoints[cat] || 0) > 0);
-      if (validPlayers.length === 1) {
-        validPlayers[0].roundCoins += 4;
-      } else if (validPlayers.length > 1) {
-        const fastest = validPlayers.reduce((best, curr) => {
-          const tBest = best.answerTimes[cat] || 999;
-          const tCurr = curr.answerTimes[cat] || 999;
-          return tCurr < tBest ? curr : best;
-        });
-        fastest.roundCoins += 2;
-      }
-    });
-
+    
     io.to(roomCode).emit('round_stopped', {
       stoppedBy: room.players[socket.id]?.nickname || 'Κάποιος',
       room,
