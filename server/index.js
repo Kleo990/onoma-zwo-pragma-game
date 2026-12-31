@@ -56,6 +56,7 @@ function calculateScores(room) {
 
   categories.forEach((cat) => {
     const validEntries = [];
+    const multiplier = cat === room.doubleCategory ? 2 : 1;
 
     players.forEach((p) => {
       const ans = (p.currentAnswers[cat] || '').trim();
@@ -72,11 +73,12 @@ function calculateScores(room) {
     });
 
     if (validEntries.length === 1) {
-      room.players[validEntries[0].playerId].roundPoints[cat] = 20;
+      room.players[validEntries[0].playerId].roundPoints[cat] = 20 * multiplier;
     } else if (validEntries.length > 1) {
       validEntries.forEach((entry) => {
         const duplicates = validEntries.filter((e) => e.normalizedWord === entry.normalizedWord).length;
-        room.players[entry.playerId].roundPoints[cat] = duplicates > 1 ? 5 : 10;
+        const basePts = duplicates > 1 ? 5 : 10;
+        room.players[entry.playerId].roundPoints[cat] = basePts * multiplier;
       });
     }
   });
@@ -188,6 +190,7 @@ io.on('connection', (socket) => {
       players,
       maxRounds: Number(maxRounds) || 5,
       currentRound: 0,
+      doubleCategory: null,
     };
 
     socket.join(roomCode);
@@ -228,6 +231,7 @@ io.on('connection', (socket) => {
     const room = rooms[roomCode];
     if (!room || room.hostId !== socket.id) return;
     room.currentRound += 1;
+    room.doubleCategory = room.categories[Math.floor(Math.random() * room.categories.length)];
 
     const available = GREEK_LETTERS.filter((l) => !room.usedLetters.includes(l));
     const pool = available.length > 0 ? available : GREEK_LETTERS;

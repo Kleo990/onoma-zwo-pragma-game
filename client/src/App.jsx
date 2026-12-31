@@ -675,10 +675,18 @@ export default function App() {
 
         <div className="categories-grid">
           {categories.map((cat) => {
-            if (isMissingTeacherCategory(cart)) {
+            const isDouble = cat === room.doubleCategory;
+            if (isMissingTeacherCategory(cat)) {
               return (
                 <div className="input-group" key={cat} style={{ marginBottom: 0}}>
-                  <label>{cat}</label>
+                  <label style={{ display: 'felx', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span>{cat}</span>
+                    {isDouble && (
+                      <span style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', padding: '2px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: '800' }}>
+                        🔥 2x ΠΟΝΤΟΥΣ
+                      </span>
+                    )}
+                    </label>
                   <div
                     style={{
                       width: '100%',
@@ -711,6 +719,7 @@ export default function App() {
                 <input
                   type="text"
                   className={inputClass}
+                  style={isDouble ? { boxShadow: '0 0 0 2px rgba(245, 158, 11, 0.4)' } : {}}
                   placeholder={`Από ${room.currentLetter}...`}
                   value={answers[cat] || ''}
                   onChange={(e) => handleInputChange(cat, e.target.value)}
@@ -761,9 +770,18 @@ export default function App() {
           </div>
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
-          {categories.map((cat) => (
-            <div key={cat} style={{ background: '#0f172a', padding: '20px', borderRadius: '16px', border: '1px solid #334155' }}>
-              <div style={{ fontWeight: 'bold', color: '#818cf8', fontSize: '1.1rem', marginBottom: '12px' }}>{cat}</div>
+          {categories.map((cat) => {
+            const isDouble = cat === room.doubleCategory;
+            return (
+            <div key={cat} style={{ background: '#0f172a', padding: '20px', borderRadius: '16px', border: isDouble ? '1px solid #f59e0b' : '1px solid #334155' }}>
+              <div style={{ fontWeight: 'bold', color: '#818cf8', fontSize: '1.1rem', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span>{cat}</span>
+                {isDouble && (
+                  <span style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', padding: '2px 8px', borderRadius: '8px', fontSize: '0.75rem' }}>
+                    🔥 2x ΠΟΝΤΟΙ
+                  </span>
+                )}
+              </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' }}>
                 {playersList.map((p) => {
                   const ans = (p.currentAnswers && p.currentAnswers[cat]) || '—';
@@ -851,7 +869,8 @@ export default function App() {
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {isHost ? (
