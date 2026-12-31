@@ -151,6 +151,8 @@ io.on('connection', (socket) => {
         nickname,
         isBot: false,
         score: 0,
+        hintCoins: 0,
+        answerTimes: {},
         currentAnswers: {},
         roundPoints: {},
       },
@@ -219,6 +221,8 @@ io.on('connection', (socket) => {
       id: socket.id,
       nickname,
       score: 0,
+      hintCoins: 0,
+      answerTimes: {},
       filledCategories: [],
       currentAnswers: {},
       roundPoints: {},
@@ -234,6 +238,7 @@ io.on('connection', (socket) => {
     if (!room || room.hostId !== socket.id) return;
     room.currentRound += 1;
     room.doubleCategory = room.categories[Math.floor(Math.random() * room.categories.length)];
+    room.roundStartTime = Date.now() + 2200;
 
     const available = GREEK_LETTERS.filter((l) => !room.usedLetters.includes(l));
     const pool = available.length > 0 ? available : GREEK_LETTERS;
@@ -251,12 +256,15 @@ io.on('connection', (socket) => {
     Object.values(room.players).forEach((p) => {
       p.currentAnswers = {};
       p.roundPoints = {};
+      p.answerTimes = {};
       p.filledCategories = [];
       if (p.isBot) {
         p.currentAnswers = generateBotAnswers(chosenLetter, room.categories, p.difficulty);
         p.filledCategories = Object.keys(p.currentAnswers).filter(
           (k) => p.currentAnswers[k] && p.currentAnswers[k].trim().length > 1
         );
+
+        room.categories.forEach((c) => { if (p.currentAnswers[c]) p.answerTimes[c] = +(Math.random() * 15 + 5).toFixed(1); });
         const ratio = room.roundDuration / 60;
         const minSec = Math.max(8, Math.floor(p.stopDelayMin * ratio));
         const maxSec = Math.max(12, Math.floor(p.stopDelayMax * ratio));
@@ -296,6 +304,13 @@ io.on('connection', (socket) => {
         const cleanCat = cat.trim().toLowerCase();
         const isTeacher = ['καθηγητές', 'καθηγητής', 'καθηγητες', 'καθηγητης'].includes(cleanCat);
         if (isTeacher && ['Ξ', 'Θ', 'Ο', 'Ω'].includes(room.currentLetter)) return true;
+        const hasText = answers[cat] && answers[cat].trim().length > 1;
+        if (hasText && !room.players[socket.id].answerTimes[cat]) {
+          const elapsed = Math.max(0.5, +((Date.now() - room.roundStartTime) / 1000).toFixed(1));
+          room.players[socket.id].answerTimes[cat] = elapsed;
+        } else if (!hasText) {
+          delete room.players[socket.id].answerTimes[cat];
+        }
         return answers[cat] && answers[cat].trim().length > 1;
       });
 
@@ -323,6 +338,26 @@ io.on('connection', (socket) => {
 
     room.state = 'voting';
     calculateScores(room);
+    players.forEach((p) => (p.roundCoins = 0));
+
+    if (room.stoppedById && room.players[room.stoppedById]) {
+      room.players[room.stoppedById].roundCoins += 3;
+    }
+
+    categories.forEach((cat) => {
+      const validPlayers = players.filter((p) => (p.roundPoints[cat] || 0) > 0);
+      if (validPlayers.length === 1) {
+        validPlayers[0].roundCoins += 4;
+      } else if (validPlayers.length > 1) {
+        const fastest = validPlayers.reduce((best, curr) => {
+          const tBest = best.answerTimes[cat] || 999;
+          const tCurr = curr.answerTimes[cat] || 999;
+          return tCurr < tBest ? curr : best;
+        });
+        fastest.roundCoins += 2;
+      }
+    });
+
     io.to(roomCode).emit('round_stopped', {
       stoppedBy: room.players[socket.id]?.nickname || 'Κάποιος',
       room,
@@ -390,6 +425,7 @@ io.on('connection', (socket) => {
     Object.values(room.players).forEach((p) => {
       const totalRound = Object.values(p.roundPoints).reduce((a, b) => a + b, 0);
       p.score += totalRound;
+      p.hintCoins = (p.hintCoins || 0) + (p.roundCoins || 0);
     });
 
     if (room.currentRound >= room.maxRounds) {
@@ -409,6 +445,8 @@ io.on('connection', (socket) => {
     room.state = 'waiting';
     Object.values(room.players).forEach((p) => {
       p.score = 0;
+      p.hintCoins = 0;
+      p.answerTimes = {};
       p.currentAnswers = {};
       p.roundPoints = {};
     });
@@ -432,6 +470,53 @@ io.on('connection', (socket) => {
         }
       }
     }
+  });
+
+    socket.on('use_hint', async ({ roomCode, category }) => {
+    const room = rooms[roomCode];
+    const player = room?.players?.[socket.id];
+    if (!room || room.state !== 'playing' || !player) return;
+    if ((player.hintCoins || 0) < 12) return;
+
+    const botAns = generateBotAnswers(room.currentLetter, [category], 'hard');
+    const targetWord = botAns[category];
+
+    if (!targetWord || targetWord.includes('δεν βρήκα')) {
+      socket.emit('error_msg', 'Δεν βρέθηκε διαθέσιμο στοιχείο για αυτή την κατηγορία!');
+      return;
+    }
+
+    player.hintCoins -= 12;
+    let clueText = `Ξεκινάει από «${room.currentLetter}», έχει ${targetWord.length} γράμματα και τελειώνει σε «-${targetWord.slice(-2)}»`;
+
+    const cleanCat = category.trim().toLowerCase();
+    const isTeacher = ['καθηγητές', 'καθηγητής', 'καθηγητες', 'καθηγητης'].includes(cleanCat);
+
+    if (isTeacher) {
+      clueText = `Επώνυμο καθηγητή: ${targetWord.length} γράμματα, τελειώνει σε «-${targetWord.slice(-3)}»`;
+    } else {
+      try {
+        const wikiRes = await fetch(
+          `https://wikipedia.org{encodeURIComponent(targetWord)}`
+        );
+        if (wikiRes.ok) {
+          const wikiData = await wikiRes.json();
+          if (wikiData.extract) {
+            // Παίρνουμε την 1η πρόταση και κρύβουμε τη λέξη με _____
+            const firstSentence = wikiData.extract.split('.')[0] + '.';
+            const regex = new RegExp(targetWord.slice(0, -1) + '[α-ωά-ώ]*', 'gi');
+            clueText = firstSentence.replace(regex, '_____');
+          }
+        }
+      } catch (e) {}
+    }
+
+    socket.emit('hint_received', {
+      category,
+      clue: clueText,
+      remainingCoins: player.hintCoins,
+    });
+    io.to(roomCode).emit('room_updated', room);
   });
 });
 

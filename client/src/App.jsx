@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
-import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera, Search, Trophy, RotateCcw } from 'lucide-react';
+import { Play, Hand, Users, Copy, Check, ThumbsDown, Clock, Crown, ArrowRight, Plus, X, Camera, Search, Trophy, RotateCcw, Lightbulb } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import confetti from 'canvas-confetti';
 import QrScannerModal from './QrScannerModal';
@@ -78,6 +78,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [stoppedByMsg, setStoppedByMsg] = useState('');
   const [catToast, setCatToast] = useState(null); // { category, text }
+  const [hints, setHints] = useState({});
   const [checkBanner, setCheckBanner] = useState(null);
   const [checkingKey, setCheckingKey] = useState(null);
   const [mobileTab, setMobileTab] = useState('join');
@@ -128,6 +129,7 @@ export default function App() {
       setStoppedByMsg('');
       setIsSpinning(true);
       setCheckBanner(null);
+      setHints({});
 
       let spins = 0;
       spinIntervalRef.current = setInterval(() => {
@@ -170,6 +172,11 @@ export default function App() {
           : `❌ ΤΟ «${upperNoAccents}» ΔΕΝ ΥΠΑΡΧΕΙ! Ακυρώθηκε αυτόματα.`,
       });
       if (!exists) playSound('stop');
+    });
+
+    socket.on('hint_received', ({ category, clue }) => {
+      setHints((prev) => ({ ...prev, [category]: clue }));
+      playSound('start');
     });
 
     return () => {
@@ -695,8 +702,13 @@ export default function App() {
               <div style={{ fontWeight: 'bold', fontSize: '1.2rem' }}>{deckTitle}</div>
             </div>
           </div>
-          <div className="timer-box">
-            <Clock size={28} /> {timeLeft}δ
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+            <div style={{ background: 'rgba(245, 158, 11, 0.15)', border: '1px solid #fbbf24', padding: '8px 14px', borderRadius: '12px', fontWeight: 'bold', fontSize: '1rem' }}>
+              💡 {room.players[socket.id]?.hintCoins || 0}/12
+            </div>
+            <div className="timer-box">
+              <Clock size={28} /> {timeLeft}δ
+            </div>
           </div>
         </div>
 
@@ -742,7 +754,37 @@ export default function App() {
 
             return (
               <div className="input-group" key={cat} style={{ marginBottom: 0 }}>
-                <label>{cat}</label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <span>{cat}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {isDouble && (
+                      <span style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', padding: '2px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: '800' }}>
+                        🔥 2x
+                      </span>
+                    )}
+                    {(room.players[socket.id]?.hintCoins || 0) >= 12 && !hints[cat] && !(answers[cat] && answers[cat].trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => socket.emit('use_hint', { roomCode: room.code, category: cat })}
+                        style={{
+                          background: '#f59e0b',
+                          color: '#0f172a',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '3px 8px',
+                          fontSize: '0.75rem',
+                          fontWeight: '900',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'cetner',
+                          gap: '4px',
+                        }}
+                      >
+                        <Lightbulb size={13} /> Βοήθεια (12)
+                      </button>
+                    )}
+                  </div>
+                </label>
                 <input
                   type="text"
                   className={inputClass}
@@ -751,6 +793,11 @@ export default function App() {
                   value={answers[cat] || ''}
                   onChange={(e) => handleInputChange(cat, e.target.value)}
                 />
+                {hints[cat] && (
+                  <div style={{ background: 'rgba(245, 158, 11, 0.15)', border: '1px solid #fde68a', padding: '8px 12px', borderRadius: '10px', fontSize: '0.85rem', marginTop: '6px', lineHeight: '1.4' }}>
+                    💡 <strong>Στοιχείο:</strong> {hints[cat]}
+                  </div>
+                )}
 
                                 {/* Προσωρινό μήνυμα όταν κάποιος συμπληρώνει αυτή την κατηγορία */}
                 {catToast && catToast.category === cat && (
@@ -852,13 +899,17 @@ export default function App() {
                       }}
                     >
                       <div>
-                        <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{p.nickname}</div>
-                        <div style={{ fontWeight: 'bold', fontSize: '1.05rem', textDecoration: isVetoed ? 'line-through' : 'none', color: pts > 0 ? '#10b981' : '#f8fafc' }}>
-                          {ans} <span style={{ fontSize: '0.85rem', color: '#fbbf24' }}>({pts}π.)</span>
+                        <div style={{ fontSize: '0.8rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '6px'  }}>
+                          <span>{p.nickname}</span>
+                          {p.answerTimes && p.answerTimes[cat] && (
+                            <span style={{ color: '#60a5fa', fontWeight: 'bold'}}>
+                              ⏱️ {p.answerTimes[cat]}δ
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                                            {ans !== '—' && (
+                      {ans !== '—' && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           {isHost && (
                             <button
@@ -941,7 +992,7 @@ export default function App() {
         <h1>Τελικά Αποτελέσματα</h1>
         <p style={{ color: '#94a3b8' }}>Ολοκληρώθηκαν και οι {room.maxRounds} γύροι!</p>
 
-        <div style={{ diplay: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: '14px', margin: '36px 0', minHeight: '220px' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: '14px', margin: '36px 0', minHeight: '220px' }}>
           {second && (
             <div style={{ flex: 1, maxWidth: '180px' }}>
               <div style={{ fontWeight: 'bold' }}>{second.nickname}</div>
@@ -974,6 +1025,40 @@ export default function App() {
           )}
         </div>
         
+        {/* Σύνοψη Κερδισμένων Νομισμάτων Βοηθείας (💡) στον Γύρο */}
+        <div
+          style={{
+            background: '#0f172a',
+            padding: '16px 20px',
+            borderRadius: '14px',
+            border: '1px solid #334155',
+            marginBottom: '24px',
+          }}
+        >
+          <div style={{ fontSize: '0.85rem', color: '#fbbf24', marginBottom: '10px', fontWeight: 'bold' }}>
+            💡 ΠΟΝΤΟΙ ΒΟΗΘΕΙΑΣ ΑΥΤΟΥ ΤΟΥ ΓΥΡΟΥ:
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            {playersList.map((p) => (
+              <div
+                key={p.id}
+                style={{
+                  background: '#1e293b',
+                  padding: '8px 14px',
+                  borderRadius: '10px',
+                  fontSize: '0.95rem',
+                }}
+              >
+                <strong>{p.nickname}:</strong>{' '}
+                <span style={{ color: '#fbbf24', fontWeight: 'bold' }}>+{p.roundCoins || 0} 💡</span>
+                <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>
+                  (Σύνολο: {p.hintCoins || 0}/12)
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {isHost ? (
           <button className="btn btn-primary" onClick={() => socket.emit('restart_game', { roomCode: room.code })}>
             <RotateCcw size={22}/> Παίξε Νέο Παιχνίδι (Ίδια Παρέα)
