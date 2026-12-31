@@ -238,6 +238,7 @@ io.on('connection', (socket) => {
     if (!room || room.hostId !== socket.id) return;
     room.currentRound += 1;
     room.doubleCategory = room.categories[Math.floor(Math.random() * room.categories.length)];
+    room.stoppedById = null;
     room.roundStartTime = Date.now() + 2200;
 
     const available = GREEK_LETTERS.filter((l) => !room.usedLetters.includes(l));
@@ -336,6 +337,7 @@ io.on('connection', (socket) => {
       room.players[socket.id].currentAnswers = answers;
     }
 
+    room.stoppedById = socket.id;
     room.state = 'voting';
     calculateScores(room);
     players.forEach((p) => (p.roundCoins = 0));

@@ -757,11 +757,6 @@ export default function App() {
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                   <span>{cat}</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {isDouble && (
-                      <span style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', padding: '2px 8px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: '800' }}>
-                        🔥 2x
-                      </span>
-                    )}
                     {(room.players[socket.id]?.hintCoins || 0) >= 12 && !hints[cat] && !(answers[cat] && answers[cat].trim()) && (
                       <button
                         type="button"
@@ -788,7 +783,6 @@ export default function App() {
                 <input
                   type="text"
                   className={inputClass}
-                  style={isDouble ? { boxShadow: '0 0 0 2px rgba(245, 158, 11, 0.4)' } : {}}
                   placeholder={`Από ${room.currentLetter}...`}
                   value={answers[cat] || ''}
                   onChange={(e) => handleInputChange(cat, e.target.value)}
