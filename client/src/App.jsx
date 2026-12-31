@@ -77,6 +77,7 @@ export default function App() {
   const [timeLeft, setTimeLeft] = useState(60);
   const [copied, setCopied] = useState(false);
   const [stoppedByMsg, setStoppedByMsg] = useState('');
+  const [catToast, setCatToast] = useState(null); // { category, text }
   const [checkBanner, setCheckBanner] = useState(null);
   const [checkingKey, setCheckingKey] = useState(null);
   const [mobileTab, setMobileTab] = useState('join');
@@ -93,6 +94,32 @@ export default function App() {
     socket.on('room_joined', (data) => setRoom(data));
     socket.on('room_updated', (data) => setRoom(data));
     socket.on('error_msg', (msg) => alert(msg));
+
+    socket.on('progress_updated', ({ playerId, playerName, filledCategories, newlyFilledCat }) => {
+      setRoom((prev) => {
+        if (!prev || !prev.players || !prev.players[playerId]) return prev;
+        return {
+          ...prev,
+          players: {
+            ...prev.players,
+            [playerId]: {
+              ...prev.players[playerId],
+              filledCategories,
+            },
+          },
+        };
+      });
+
+      if (newlyFilledCat && playerId !== socket.id) {
+        setCatToast({
+          category: newlyFilledCat,
+          text: `✍️ Ο/Η ${playerName} το συμπλήρωσε!`,
+        });
+        setTimeout(() => {
+          setCatToast((curr) => (curr && curr.category === newlyFilledCat ? null : curr));
+        }, 2500);
+      }
+    });
 
     socket.on('round_started', (updatedRoom) => {
       if (spinIntervalRef.current) clearInterval(spinIntervalRef.current);
@@ -724,6 +751,26 @@ export default function App() {
                   value={answers[cat] || ''}
                   onChange={(e) => handleInputChange(cat, e.target.value)}
                 />
+
+                                {/* Προσωρινό μήνυμα όταν κάποιος συμπληρώνει αυτή την κατηγορία */}
+                {catToast && catToast.category === cat && (
+                  <div style={{ fontSize: '0.8rem', color: '#fbbf24', fontWeight: '700', marginTop: '6px' }}>
+                    {catToast.text}
+                  </div>
+                )}
+
+                {/* Μόνιμος μετρητής ποιοι έχουν συμπληρώσει τη συγκεκριμένη κατηγορία */}
+                {(() => {
+                  const doneCount = playersList.filter((p) => {
+                    if (p.id === socket.id) return answers[cat] && answers[cat].trim().length > 1;
+                    return (p.filledCategories || []).includes(cat);
+                  }).length;
+                  return doneCount > 0 ? (
+                    <div style={{ fontSize: '0.78rem', color: '#34d399', marginTop: '4px', fontWeight: '600' }}>
+                      ✓ {doneCount}/{playersList.length} έτοιμοι
+                    </div>
+                  ) : null;
+                })()}
               </div>
             );
           })}

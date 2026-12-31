@@ -168,6 +168,7 @@ io.on('connection', (socket) => {
           stopDelayMin: bot.stopDelayMin,
           stopDelayMax: bot.stopDelayMax,
           score: 0,
+          filledCategories: [],
           currentAnswers: {},
           roundPoints: {},
         };
@@ -218,6 +219,7 @@ io.on('connection', (socket) => {
       id: socket.id,
       nickname,
       score: 0,
+      filledCategories: [],
       currentAnswers: {},
       roundPoints: {},
     };
@@ -249,8 +251,12 @@ io.on('connection', (socket) => {
     Object.values(room.players).forEach((p) => {
       p.currentAnswers = {};
       p.roundPoints = {};
+      p.filledCategories = [];
       if (p.isBot) {
         p.currentAnswers = generateBotAnswers(chosenLetter, room.categories, p.difficulty);
+        p.filledCategories = Object.keys(p.currentAnswers).filter(
+          (k) => p.currentAnswers[k] && p.currentAnswers[k].trim().length > 1
+        );
         const ratio = room.roundDuration / 60;
         const minSec = Math.max(8, Math.floor(p.stopDelayMin * ratio));
         const maxSec = Math.max(12, Math.floor(p.stopDelayMax * ratio));
@@ -280,10 +286,29 @@ io.on('connection', (socket) => {
     io.to(roomCode).emit('round_started', room);
   });
 
-  socket.on('update_answers', ({ roomCode, answers }) => {
+    socket.on('update_answers', ({ roomCode, answers }) => {
     const room = rooms[roomCode];
     if (room && room.players[socket.id]) {
       room.players[socket.id].currentAnswers = answers;
+
+      const prevFilled = room.players[socket.id].filledCategories || [];
+      const currentFilled = room.categories.filter((cat) => {
+        const cleanCat = cat.trim().toLowerCase();
+        const isTeacher = ['καθηγητές', 'καθηγητής', 'καθηγητες', 'καθηγητης'].includes(cleanCat);
+        if (isTeacher && ['Ξ', 'Θ', 'Ο', 'Ω'].includes(room.currentLetter)) return true;
+        return answers[cat] && answers[cat].trim().length > 1;
+      });
+
+      // Βρίσκουμε αν μόλις συμπλήρωσε μια νέα κατηγορία
+      const newlyFilledCat = currentFilled.find((c) => !prevFilled.includes(c)) || null;
+      room.players[socket.id].filledCategories = currentFilled;
+
+      io.to(roomCode).emit('progress_updated', {
+        playerId: socket.id,
+        playerName: room.players[socket.id].nickname,
+        filledCategories: currentFilled,
+        newlyFilledCat,
+      });
     }
   });
 
