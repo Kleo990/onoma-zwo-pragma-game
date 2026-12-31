@@ -46,11 +46,12 @@ function normalizeFirstLetter(word) {
 }
 
 function calculateScores(room) {
-  const categories = room.categories;
-  const players = Object.values(room.players);
+  const categories = room.categories || [];
+  const players = Object.values(room.players || {});
 
   players.forEach((p) => {
     p.roundPoints = {};
+    p.roundCoins = 0;
     categories.forEach((cat) => (p.roundPoints[cat] = 0));
   });
 
@@ -59,10 +60,12 @@ function calculateScores(room) {
     const multiplier = cat === room.doubleCategory ? 2 : 1;
 
     players.forEach((p) => {
-      const ans = (p.currentAnswers[cat] || '').trim();
+      const ans = ((p.currentAnswers && p.currentAnswers[cat]) || '').trim();
       const key = `${p.id}_${cat}`;
       const isAutoRejected = room.autoRejected && room.autoRejected[key];
-      const isVetoed = isAutoRejected || (room.vetoes[key] && room.vetoes[key].length > players.length / 2);
+      const isVetoed =
+        isAutoRejected ||
+        (room.vetoes && room.vetoes[key] && room.vetoes[key].length > players.length / 2);
 
       if (!isVetoed && ans.length > 1 && normalizeFirstLetter(ans) === room.currentLetter) {
         validEntries.push({
@@ -80,6 +83,26 @@ function calculateScores(room) {
         const basePts = duplicates > 1 ? 5 : 10;
         room.players[entry.playerId].roundPoints[cat] = basePts * multiplier;
       });
+    }
+  });
+
+  // +3 νομίσματα βοήθειας σε όποιον πάτησε ΣΤΟΠ
+  if (room.stoppedById && room.players[room.stoppedById]) {
+    room.players[room.stoppedById].roundCoins += 3;
+  }
+
+  // +4 νομίσματα στον μοναδικό της κατηγορίας ή +2 στον πιο γρήγορο
+  categories.forEach((cat) => {
+    const validPlayers = players.filter((p) => (p.roundPoints[cat] || 0) > 0);
+    if (validPlayers.length === 1) {
+      validPlayers[0].roundCoins += 4;
+    } else if (validPlayers.length > 1) {
+      const fastest = validPlayers.reduce((best, curr) => {
+        const tBest = (best.answerTimes && best.answerTimes[cat]) || 999;
+        const tCurr = (curr.answerTimes && curr.answerTimes[cat]) || 999;
+        return tCurr < tBest ? curr : best;
+      });
+      fastest.roundCoins += 2;
     }
   });
 }
