@@ -856,7 +856,7 @@ export default function App() {
 
         {isHost ? (
           <button className="btn btn-primary" onClick={() => socket.emit('finish_voting', { roomCode: room.code })}>
-            <ArrowRight size={22} /> Επικύρωση Βαθμών & Επόμενος Γύρος
+            <ArrowRight size={22} /> {room.currentRound >= room.maxRounds ? '🏆 Δες το Τελικό Βάθρο Νικητών!' : 'Επικύρωση Βαθμών & Επόμενος Γύρος'} Επικύρωση Βαθμών & Επόμενος Γύρος
           </button>
         ) : (
           <div style={{ textAlign: 'center', padding: '16px', background: '#0f172a', borderRadius: '14px', color: '#94a3b8' }}>
